@@ -1,4 +1,4 @@
-// Corral Board: your tasks in your columns, each holding the agents you started for it.
+// Jammaloo Board: your tasks in your columns, each holding the agents you started for it.
 // See RECIPE.md. Props: none → the board; { role: "view-tabs" } → the layout's view tabs.
 
 import { View, div, svg, image } from "gpui-kit";
@@ -16,11 +16,12 @@ const COL_STRIDE = COL_W + COL_GAP;
 const DRAG_EDGE = 56;
 const INBOX = "inbox";
 const CUSTOM = "__custom";
+const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.21";
+const BUILD = "0.1.22";
 
-// Demo mode, for screenshots: with corral/demo.json present the board shows that file's board, spaces and
+// Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
 let DEMO = null;
 const src = {
@@ -39,7 +40,7 @@ function loadDemo(d) {
     spaces: d.spaces,
     agents: d.agents.map((a) => ({ address: a.address, title: a.title, status: a.status, app: a.app, space: a.space, space_name: space(a.space)?.name ?? "",
       program: real.find((x) => x.app === a.app && x.program)?.program ?? { name: a.app } })),
-    terms: d.agents.map((a) => ({ address: a.address, state: "live", report: { app: a.app }, labels: a.task ? { "corral.task": a.task } : {}, foreground: { pid: 1 },
+    terms: d.agents.map((a) => ({ address: a.address, state: "live", report: { app: a.app }, labels: a.task ? { "jammaloo.task": a.task } : {}, foreground: { pid: 1 },
       status_ms: now - (a.waited ?? 3) * 60000,
       demo: a.cache ? { expires: now + a.cache.min * 60000, ttl: a.cache.ttl ?? "1h", waitingFor: null } : null })),
   };
@@ -57,19 +58,19 @@ function find(node, id) {
 function askFocusSoon(cx) {
   cx.spawn(async (cx) => {
     await cx.sleep(120);
-    if (find(layout(), "corral-view")?.active === "board") setShared("corral.focusAt", Date.now());
+    if (find(layout(), "jammaloo-view")?.active === "board") setShared("jammaloo.focusAt", Date.now());
   });
 }
 
-// Select a work-area view; the unqualified shortcut still toggles Terminals and Board.
+// Select a work-area view, or advance in the displayed tab order.
 function flip(to, refocus = true) {
-  const stack = find(layout(), "corral-view");
+  const stack = find(layout(), "jammaloo-view");
   if (!stack) return;
-  const child = to ?? (stack.active === "board" ? "main" : "board");
+  const child = to ?? VIEW_TABS[(VIEW_TABS.findIndex(([id]) => id === stack.active) + 1) % VIEW_TABS.length][0];
   if (child === stack.active) return;
-  run("layout.select", { stack: "corral-view", child });
+  run("layout.select", { stack: "jammaloo-view", child });
   // The keyboard follows: the board takes it when it renders next; the terminals get their focused pane back.
-  if (child === "board") setShared("corral.focusAt", Date.now());
+  if (child === "board") setShared("jammaloo.focusAt", Date.now());
   // A plain switch back gives the keyboard to the focused pane; callers that just focused an agent pass
   // refocus = false, or this would focus the previous pane again (focused() hasn't caught up yet).
   else if (child === "main" && refocus) { const f = focused(); if (f?.pane) run("pane.focus", { pane: f.pane }); }
@@ -248,9 +249,9 @@ export default class Board extends View {
       // board's records: two writing them at once would each wipe the other's undo history. A copy takes over
       // once the keeper has been quiet for two ticks (closed).
       this.copyId ??= newId("v");
-      const keeper = shared("corral.keeper");
+      const keeper = shared("jammaloo.keeper");
       if (keeper && keeper.id !== this.copyId && Date.now() - keeper.at < 75000) { cx.notify(); return; }
-      setShared("corral.keeper", { id: this.copyId, at: Date.now() });
+      setShared("jammaloo.keeper", { id: this.copyId, at: Date.now() });
       await this.adopt();
       await this.recordSessions();
       await this.scanScreens();
@@ -300,7 +301,7 @@ export default class Board extends View {
   boxJustFocused() { return Date.now() - (this.boxAt ?? 0) < 400; }
   // The board takes the keyboard back from a box that closed, unless another box was just given it.
   refocus(closing) {
-    const shown = !!props()?.overlay || find(layout(), "corral-view")?.active === "board";
+    const shown = !!props()?.overlay || find(layout(), "jammaloo-view")?.active === "board";
     if (shown && (!this.boxJustFocused() || this.lastBox === closing)) this.focus.focus();
   }
   task(id) { return this.board.tasks.find((t) => t.id === id); }
@@ -310,7 +311,7 @@ export default class Board extends View {
   async adopt() {
     const missing = [];
     for (const t of src.terminals()) {
-      const id = t.labels?.["corral.task"];
+      const id = t.labels?.["jammaloo.task"];
       const task = id && this.task(id);
       // Only terminals running an agent rejoin: a shell left after its agent exited is not one.
       if (task && t.state === "live" && t.report?.app && !task.agents.some((a) => a.address === t.address)) missing.push([id, t]);
@@ -321,7 +322,7 @@ export default class Board extends View {
     const ags = new Map(src.agents().map((a) => [a.address, a]));
     const back = [];
     for (const t of terms.values()) {
-      const lb = t.labels?.["corral.task"];
+      const lb = t.labels?.["jammaloo.task"];
       if (t.state !== "live" || t.parent || (lb && this.task(lb))) continue;
       const s = this.sessionOf(t);
       if (!s) continue;
@@ -331,7 +332,7 @@ export default class Board extends View {
       }
     }
     if (!missing.length && !back.length) return;
-    for (const [id, , t] of back) await hc(["label", t.address, `corral.task=${id}`]).catch(() => {});
+    for (const [id, , t] of back) await hc(["label", t.address, `jammaloo.task=${id}`]).catch(() => {});
     await this.store.change((b) => {
       for (const [id, t] of missing) {
         const task = b.tasks.find((x) => x.id === id);
@@ -360,7 +361,7 @@ export default class Board extends View {
     const ups = [];
     for (const t of this.board.tasks) for (const r of t.agents) {
       const term = terms.get(r.address);
-      if (term?.labels?.["corral.task"] !== t.id) continue;
+      if (term?.labels?.["jammaloo.task"] !== t.id) continue;
       const s = this.sessionOf(term);
       if (s && (r.session !== s.session || r.cwd !== s.cwd || r.app !== s.app)) ups.push([t.id, r.address, s.session, s.cwd, s.app]);
     }
@@ -395,7 +396,7 @@ export default class Board extends View {
     const ups = [];
     for (const t of this.board.tasks) for (const r of t.agents) {
       const term = terms.get(r.address);
-      if (term?.labels?.["corral.task"] !== t.id) continue;
+      if (term?.labels?.["jammaloo.task"] !== t.id) continue;
       const claude = term.report?.app === "claude-code";
       const found = claude ? this.cache.info(term)?.prs : this.screenLinks.get(r.address);
       if (!found?.length) continue;
@@ -459,7 +460,7 @@ export default class Board extends View {
       this.focus.focus();
       const word = redo ? "redo" : "undo";
       if (!r || r === "changed") {
-        this.bar = { kind: "note", text: r ? `The board changed elsewhere since, so ${word} stopped. Older versions are in corral/backups.` : redo ? "Nothing to redo." : "Nothing to undo (only this window's changes, since it opened)." };
+        this.bar = { kind: "note", text: r ? `The board changed elsewhere since, so ${word} stopped. Older versions are in jammaloo/backups.` : redo ? "Nothing to redo." : "Nothing to undo (only this window's changes, since it opened)." };
         cx.notify(); return;
       }
       // The task the step moved: back, to another column, or within one (its "updated" changes when placed).
@@ -524,7 +525,7 @@ export default class Board extends View {
       const r = await exec("herdr-app", ["do", "tab.new", JSON.stringify(args)]);
       const out = JSON.parse(r.stdout || "{}");
       if (r.code !== 0 || !out.terminal) throw new Error(out.error ?? (r.stderr || "no terminal"));
-      await hc(["label", out.terminal, `corral.task=${taskId}`]);
+      await hc(["label", out.terminal, `jammaloo.task=${taskId}`]);
       await this.store.change((b) => {
         const x = b.tasks.find((t) => t.id === taskId)?.agents.find((a) => a.address === row.address && a.session === row.session);
         if (x) { x.address = out.terminal; x.space = space.id; x.started = Date.now(); }
@@ -542,7 +543,7 @@ export default class Board extends View {
   // Takes an agent row off a task. The terminal's label is cleared only while it still points at this task:
   // a stale row (the agent moved on to another task since) must not pull it off that one.
   unlist(taskId, address, cx) {
-    if ((this.terms?.get(address)?.labels?.["corral.task"] ?? taskId) === taskId) this.label(address, null);
+    if ((this.terms?.get(address)?.labels?.["jammaloo.task"] ?? taskId) === taskId) this.label(address, null);
     this.change((b) => { const tk = b.tasks.find((x) => x.id === taskId); if (tk) tk.agents = tk.agents.filter((r) => r.address !== address); }, cx);
   }
 
@@ -554,7 +555,7 @@ export default class Board extends View {
       const away = m && machines().find((x) => x.name === m)?.layout !== "ready";
       return { state: away ? "unknown" : "ended" };
     }
-    const lb = term.labels?.["corral.task"];
+    const lb = term.labels?.["jammaloo.task"];
     // Live but on another task now (this row came back with an older copy of the task, say): not resumable.
     if (term.state === "live" && lb && lb !== task.id && this.task(lb)) return { state: "ended", elsewhere: true };
     if (term.state !== "live" || lb !== task.id) return { state: "ended" };
@@ -689,7 +690,7 @@ export default class Board extends View {
   }
 
   // A label value of "" removes the label.
-  label(address, taskId) { if (DEMO) return; hc(["label", address, `corral.task=${taskId ?? ""}`]).catch(() => {}); }
+  label(address, taskId) { if (DEMO) return; hc(["label", address, `jammaloo.task=${taskId ?? ""}`]).catch(() => {}); }
 
   drop(cx) {
     const { press, over } = this;
@@ -766,7 +767,7 @@ export default class Board extends View {
       const r = await exec("herdr-app", ["do", "tab.new", JSON.stringify(args)]);
       const out = JSON.parse(r.stdout || "{}");
       if (r.code !== 0 || !out.terminal) throw new Error(out.error ?? (r.stderr || "no terminal"));
-      await hc(["label", out.terminal, `corral.task=${task.id}`]);
+      await hc(["label", out.terminal, `jammaloo.task=${task.id}`]);
       await this.store.change((b) => {
         const t = b.tasks.find((x) => x.id === task.id);
         if (!t) return; // archived meanwhile: the agent waits in the Inbox
@@ -1785,7 +1786,7 @@ export default class Board extends View {
       .filter((x) => x.w && !x.w.cold)
       .sort((x, y) => this.cache.info(this.terms.get(x.a.address)).expires - this.cache.info(this.terms.get(y.a.address)).expires);
     if (!waiting.length) return null;
-    const taskOf = (addr) => this.task(this.terms.get(addr)?.labels?.["corral.task"])?.title;
+    const taskOf = (addr) => this.task(this.terms.get(addr)?.labels?.["jammaloo.task"])?.title;
     return h_flex().id("nextup").flex_none().h(34).px(14).gap(8).items_center().border_b(1).border_color(t.border).bg(t.chrome).overflow_hidden()
       .child(div().flex_none().text_size(11).text_color(t.dim).child("Next up"))
       .children(waiting.map(({ a }) => {
@@ -1805,7 +1806,7 @@ export default class Board extends View {
   }
 
   viewTabs(t) {
-    const current = find(layout(), "corral-view")?.active;
+    const current = find(layout(), "jammaloo-view")?.active;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
     const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
@@ -1816,19 +1817,19 @@ export default class Board extends View {
         .border(1).border_color(active ? t.border : t.chrome)
         .bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.muted)
         .when(!active, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-        .when(child !== "agent-status", el => el.tooltip("cmd-shift-k"))
+        .tooltip("Cycle views: cmd-shift-k")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           if (flip(child) === "board") askFocusSoon(cx);
           cx.notify();
         })
-        .child(label);
+        .child(label)
+        .when(child === "board" && needs > 0, el => el.child(div().px(5).h(16).rounded(4).flex().items_center()
+          .bg(alpha(t.blocked, "33")).text_color(t.blocked).text_size(10.5).font_semibold().id("needs")
+          .tooltip(`${needs} waiting for you`).child(String(needs))));
     };
-    const boardTab = tab("board", "Board").when(needs > 0, el => el.child(div().px(5).h(16).rounded(4).flex().items_center()
-      .bg(alpha(t.blocked, "33")).text_color(t.blocked).text_size(10.5).font_semibold().id("needs")
-      .tooltip(`${needs} waiting for you`).child(String(needs))));
     return h_flex().size_full().pr(10).gap(4).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
-      .child(tab("main", "Terminals")).child(boardTab).child(tab("agent-status", "Agent Status"));
+      .children(VIEW_TABS.map(([id, label]) => tab(id, label)));
   }
 
   render(cx) {
@@ -1874,12 +1875,12 @@ export default class Board extends View {
     const inOverlay = !!props()?.overlay;
     // Focus can't move during render: do it from a task, right after. Asked for by flip() through shared state,
     // because a hidden copy doesn't render and can't notice it became visible.
-    const ask = shared("corral.focusAt") ?? 0;
+    const ask = shared("jammaloo.focusAt") ?? 0;
     // Only once actually shown (the request can arrive while the stack still shows the terminals), and again
     // shortly after, in case the app hands the keyboard back to the terminal pane after the switch.
     // Once per request, plus once when first shown as a popup (nothing asks there): grabbing it on every
     // render would pull the keyboard out of a text box the moment it opens (issue #1).
-    const shown = inOverlay || find(layout(), "corral-view")?.active === "board";
+    const shown = inOverlay || find(layout(), "jammaloo-view")?.active === "board";
     // A popup takes it once when it opens and ignores flips (they are another copy's, maybe in another window).
     if (shown && ((!inOverlay && ask && ask !== this.focusedAt) || (inOverlay && !this.overlayFocused))) {
       this.focusedAt = ask;
@@ -1894,17 +1895,14 @@ export default class Board extends View {
     const s = this.store;
     return v_flex().id("root").size_full().relative().bg(t.canvas).text_color(t.foreground)
       .track_focus(this.focus)
-      .key_context("CorralBoard")
-      // Bindings dev.19-22 installed live until Herdr restarts: answer them instead of failing.
-      .on_action("corral_commit", (_e, cx) => this.commit(cx))
-      .on_action("corral_newline", (_e, cx) => { (this.notesEdit?.state ?? (this.open && this.launch?.msg))?.replace?.("\n"); cx.notify(); })
+      .key_context("JammalooBoard")
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_down("left", (_e, cx) => { this.focus.focus(); this.colMenu = null; this.cardMenu = null; cx.notify(); })
       .on_mouse_move(() => { if (this.drag) this.over = null; })
       .on_mouse_up("left", (_e, cx) => this.endDrag(null, cx))
       .on_hover((h, cx) => { if (!h) this.endDrag(null, cx); })
       .child(h_flex().id("hdr").h(40).px(14).gap(10).flex_none().items_center().bg(t.chrome).border_b(1).border_color(t.border)
-        .child(div().text_size(13).font_semibold().child("Corral"))
+        .child(div().text_size(13).font_semibold().child("Jammaloo"))
         .child(div().text_size(10.5).text_color(t.dim).child(BUILD))
         // Lit while the board has the keyboard (its keys work); dim when they'd go elsewhere.
         .child(div().id("kbd").text_size(10.5).text_color(this.focus.is_focused() || this.typing ? t.accent : alpha(t.dim, "66"))
@@ -1921,11 +1919,11 @@ export default class Board extends View {
         .child(this.chip(t, "keys", "?", this.bar?.kind === "help", () => { this.bar = this.bar?.kind === "help" ? null : { kind: "help" }; }))
         .child(inOverlay
           ? this.chip(t, "close", "Close", false, () => closeOverlay(props().overlay))
-          : find(layout(), "corral-view") ? this.chip(t, "back", "← Terminals", false, () => flip("main")) : div()))
+          : find(layout(), "jammaloo-view") ? this.chip(t, "back", "← Terminals", false, () => flip("main")) : div()))
       .when(!!this.nextUp(t, now), (el) => el.child(this.nextUp(t, now)))
       .when(!this.archiveView && !!this.spaceChips(t), (el) => el.child(this.spaceChips(t)))
       .when(!!s.error || s.readOnly, (el) => el.child(div().px(14).py(6).bg(alpha(t.blocked, "22")).text_size(12).text_color(t.blocked)
-        .child(s.error ?? "This board was made by a newer Corral Board; it is shown read-only.")))
+        .child(s.error ?? "This board was made by a newer Jammaloo Board; it is shown read-only.")))
       // Sideways scrolling is ours: only a swipe's horizontal part (or shift + wheel) moves the board,
       // so a vertical swipe that reaches a column's end never turns into a sideways scroll.
       .when(!!this.archiveView, (el) => el.child(this.archivePanel(t)))

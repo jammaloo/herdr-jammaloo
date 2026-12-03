@@ -1,4 +1,4 @@
-# Corral Board
+# Jammaloo Board
 
 A Kanban board for your own tasks, each holding the coding agents you started
 for it. You move tasks through your columns by dragging; each agent's Herdr
@@ -6,16 +6,16 @@ status and its Claude prompt-cache countdown show on the card, so you can see
 at a glance which agent to answer before its cache goes cold. Agents you start
 anywhere in Herdr wait in an Inbox until you give them a task.
 
-![Corral Board](preview.png)
+![Jammaloo Board](preview.png)
 
-Corral Board build `0.1.21` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.22` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
-- **Header** (40px, `chrome`, bottom `border`): "Corral" (13px semibold), the
-  build (`0.1.21`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+- **Header** (40px, `chrome`, bottom `border`): "Jammaloo" (13px semibold), the
+  build (`0.1.22`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
@@ -247,35 +247,35 @@ One full-size view on `canvas`, top to bottom:
   header or empty space, the column of a "+". A dropped card, the task an
   agent was dropped onto, a new task and an undone move are selected. The
   launch form closes when the selection leaves its card.
-- **Opening the board.** In the Jammaloo layout: click Board or Terminals in
-  the top bar, or toggle with `cmd-shift-k`. The board takes the keyboard
-  when it shows; the terminal pane gets it back when it hides. Elsewhere:
-  `cmd-shift-k` opens the board as a window (90%×85%) and closes it again.
+- **Opening the board.** In the Jammaloo layout, click Board in the top bar
+  or cycle to it with `cmd-shift-k`. The board takes the keyboard when it
+  shows; the focused terminal pane gets it back when returning to Terminals.
+  In other layouts, `cmd-shift-k` opens or closes the board window (90%×85%).
 - **Live.** The board redraws on Herdr's data changes, reloads when
   `board.json` changes on disk, re-reads a Claude transcript when it changes,
   and checks everything every 30s (the countdown, session ids, rejoining
   agents). Nothing animates on a timer. With several copies open (a popup
   over the layout's board, boards in two windows), one keeps the records
   (rejoining agents, session ids, links), claimed through
-  `shared("corral.keeper")` and taken over after 75s of silence, so two
+  `shared("jammaloo.keeper")` and taken over after 75s of silence, so two
   copies' automatic saves don't wipe each other's undo history.
 
 ## Built from
 
-- **Folder** `mods/corral-board/`: `main.js` (the view), `store.js` (load,
+- **Folder** `mods/jammaloo-board/`: `main.js` (the view), `store.js` (load,
   migrate, save, backups), `cache.js` (Claude cache), `codex.js` (Codex sessions), `gh.js` (PR states), `mod.json` `{ "place":
-  "none", "title": "Corral Board", "focusable": true, "overlay": { "kind":
+  "none", "title": "Jammaloo Board", "focusable": true, "overlay": { "kind":
   "window", "width": 0.9, "height": 0.85 } }`, `jsconfig.json` (`checkJs`).
   Plain JavaScript, no npm packages, no bundler.
 - **Props:** none → the board; `{ role: "view-tabs" }` → the layout's three
   view tabs. The Board tab shows a blocked-color badge for agents that need
   you or are done and unseen, excluding sub-agents. The tabs also receive
-  `corral-board.toggle`: they stay on screen when the board is hidden.
-- **State:** `~/.config/herdr-app/corral/board.json`, read with
+  `jammaloo-board.toggle`: they stay on screen when the board is hidden.
+- **State:** `~/.config/herdr-app/jammaloo/board.json`, read with
   `readTextFile`, written with `writeTextFile(path, text, expected)` (refused
   when stale: reload, re-apply, retry up to 3 times), watched with
   `watchFolder`. Before each save the replaced version goes to
-  `corral/backups/board-<UTC time>.json`; the newest 50 are kept. Not inside
+  `jammaloo/backups/board-<UTC time>.json`; the newest 50 are kept. Not inside
   the mod folder: a write there would reload the mod.
 
   ```json
@@ -296,7 +296,7 @@ One full-size view on `canvas`, top to bottom:
   load, a lower `schema` runs each migration in turn; a higher one shows the
   board read-only with a banner and never writes.
 - **Binding:** the task lists the agent's address, and the terminal carries
-  `corral.task=<task id>` (`hc label <t> corral.task=<id>`; `corral.task=`
+  `jammaloo.task=<task id>` (`hc label <t> jammaloo.task=<id>`; `jammaloo.task=`
   removes it). Every 30s, live terminals that carry the label and run an agent
   (`report.app`) rejoin their task if it lost them. A listed address counts as
   that agent only while its terminal still carries the task's label and runs
@@ -360,14 +360,14 @@ One full-size view on `canvas`, top to bottom:
 ## Demo mode
 
 For screenshots (`preview.png`) without your own tasks. With
-`<appHome>/corral/demo.json` present when the board starts, it shows that
+`<appHome>/jammaloo/demo.json` present when the board starts, it shows that
 file instead: `{ board, spaces: [{ id, name, color }], agents: [{ address,
 task?, title, app, space, status, cache?: { min, ttl } }] }`. Agents with a
 `task` sit in it as live rows, the others in the Inbox; cache badges count
 down from `min`. Program icons are borrowed from a running agent of the
 same app. Nothing is saved, labelled or polled, and the real `board.json`
 isn't read. `scripts/demo-board.json` is the one used for the preview: copy
-it to `corral/demo.json`, reload the mod, screenshot, delete the file,
+it to `jammaloo/demo.json`, reload the mod, screenshot, delete the file,
 reload again.
 
 ## Watch out
@@ -403,7 +403,7 @@ reload again.
   (else it wrote the old board over a half-saved hand edit).
 
 - **Take the keyboard once per request, never per render.** As a popup
-  (`mod.open:corral-board`) nothing sets `corral.focusAt`; a check that
+  (`mod.open:jammaloo-board`) nothing sets `jammaloo.focusAt`; a check that
   stayed true on every render refocused the board each time and pulled the
   keyboard out of a new task's text box, which then closed empty (issue #1).
 - `node --check main.js` passed a file missing a `)` that Herdr's parser
@@ -486,7 +486,7 @@ reload again.
 
 ## Done when
 
-- `herdr-app check mods/corral-board` passes and the header shows the build.
+- `herdr-app check mods/jammaloo-board` passes and the header shows the build.
 - A new board shows Inbox plus the seven default columns; running agents are
   in the Inbox.
 - Column "+" shows a draft card: Enter adds the task at the top, selected, Esc
@@ -496,7 +496,7 @@ reload again.
 - Dragging an Inbox agent slowly down a column moves the drop line card gap
   by card gap, without flicker.
 - A task dragged to the fourth spot of another column lands there; dragging an
-  Inbox entry onto a task adds the agent (`hc get <t>` shows `corral.task`);
+  Inbox entry onto a task adds the agent (`hc get <t>` shows `jammaloo.task`);
   dragging an agent row back to the Inbox removes it and its label.
 - Drag a task from the first task column to a column off screen. Hold at the
   right edge without moving the mouse, then release on the newly visible
@@ -506,11 +506,12 @@ reload again.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.
-- In the Jammaloo layout `cmd-shift-k` flips to the board and `j` works at once;
-  flipping back lets you type in the terminal at once.
+- In the Jammaloo layout, starting at Terminals, three presses of `cmd-shift-k`
+  show Board, Agent Status, then Terminals. The board receives `j` when shown;
+  the terminal receives typing again on return.
 - Enter saves notes; Shift+Enter adds one line break; Esc on changed notes
   asks first.
 - Deleting a non-empty column is refused; Clear empties Done into `archive`.
-- Every save adds a file to `corral/backups/`; never more than 50.
+- Every save adds a file to `jammaloo/backups/`; never more than 50.
 - Editing `board.json` by hand shows on the board without a restart; a
   `schema: 99` board opens read-only and is never written.

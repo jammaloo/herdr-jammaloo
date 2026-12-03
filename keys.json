@@ -1,4 +1,4 @@
 {
-  "global": { "cmd-shift-k": "mod.open:corral-board" },
-  "layout:jammaloo": { "cmd-shift-k": "corral-board.toggle" }
+  "global": { "cmd-shift-k": "mod.open:jammaloo-board" },
+  "layout:jammaloo": { "cmd-shift-k": "jammaloo-board.toggle" }
 }

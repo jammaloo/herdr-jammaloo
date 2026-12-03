@@ -58,7 +58,7 @@ function agentLanes() {
 }
 
 function openAgent(card) {
-  run("layout.select", { stack: "corral-view", child: "main" });
+  run("layout.select", { stack: "jammaloo-view", child: "main" });
   if (card.pane) run("pane.focus", { pane: card.pane });
   else run("terminal.peek", { terminal: card.address });
 }

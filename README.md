@@ -4,9 +4,11 @@ My setup for the [Herdr app](https://herdr.dev): a Kanban board where your
 tasks hold the coding agents you start for them, packaged as a layout plus
 small mods. Each mod works on its own.
 
-![Corral Board with a demo board](preview.png)
+Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle](https://github.com/martinkozle).
 
-- **Corral Board** (`mods/corral-board`): your own columns and tasks; each
+![Jammaloo Board with demo tasks](preview.png)
+
+- **Jammaloo Board** (`mods/jammaloo-board`): your own columns and tasks; each
   task holds its agents with their Herdr status, a Claude prompt-cache
   countdown and the PR and Jira links they printed; an Inbox of agents not on a task
   yet; drag and drop; launch an agent from a task (optionally in a new git
@@ -17,7 +19,7 @@ small mods. Each mod works on its own.
   status; click a card to open its terminal. The right sidebar offers
   Changes, not Files.
 
-Status: `0.1.21`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.22`. The Jammaloo layout was verified on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -26,12 +28,19 @@ Ask your agent in Herdr: "add the layout from github.com/jammaloo/herdr-jammaloo
 It copies `layouts/jammaloo.json` and the mods under `mods/`, merges
 `keys.json` into yours, and switches to the `jammaloo` layout. `ctrl-shift-l` cycles
 through installed layouts.
+`cmd-shift-k` cycles Terminals → Board → Agent Status → Terminals.
+
+Upgrading from `0.1.21`? Close the old board before installing. Move the
+folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
+(don't overwrite an existing folder). Move each attached terminal's old board
+task label to `jammaloo.task`, keeping its value. Remove the old board mod
+after installing `jammaloo-board`.
 
 ## Take a piece
 
-The Corral Board also works without the layout:
+The Jammaloo Board also works without the layout:
 
-- `corral-board`: in any layout, `cmd-shift-k` (`mod.open:corral-board`)
+- `jammaloo-board`: in any layout, `cmd-shift-k` (`mod.open:jammaloo-board`)
   opens it as a window.
 
 If the files don't work on your Herdr version, have your agent rebuild from the
@@ -45,13 +54,13 @@ worktree), `open`/`xdg-open` (a link you click), and `find`, `tail`, `ls`,
 `rm`, `mkdir`, `ps`, `wc`, `grep`, `printenv` (here and on machines with
 agents on the board). It reads Codex's `~/.codex/sessions/` too. It reads Claude Code's
 `~/.claude/sessions/` and `~/.claude/projects/` (for the cache countdown and
-resume) and keeps its data in `~/.config/herdr-app/corral/` (`board.json`
+resume) and keeps its data in `~/.config/herdr-app/jammaloo/` (`board.json`
 plus its last 50 versions in `backups/`). Its only network use: if GitHub's
 `gh` is installed and logged in, it asks GitHub (as you) every few minutes
 whether the board's github.com PRs are open, draft, merged or closed.
 
 Undo (`u`) and redo (`U`) cover the board window's own changes since it opened. For
-anything older, restore a file from `corral/backups/` over `board.json` (or
+anything older, restore a file from `jammaloo/backups/` over `board.json` (or
 ask your agent to); the board reloads by itself.
 
 ## Developing
@@ -66,7 +75,6 @@ look at it (`herdr-app shot`).
 
 - Focus: the picked agent's terminal beside the board (left or right, your
   choice), to answer it without flipping away. Optional.
-- `corral-agents`: Herdr's agents list plus a cache-warmth sort and task
-  names. Experimental, may never ship.
+- Add cache-warmth sorting and task names to the Agents sidebar.
 - Resume for OpenCode; a cache countdown for Codex and OpenCode, if they ever
   state their cache lifetime.

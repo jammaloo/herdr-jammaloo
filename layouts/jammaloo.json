@@ -95,10 +95,10 @@
               "window_drag": true
             },
             {
-              "id": "corral-view-tabs",
+              "id": "jammaloo-view-tabs",
               "type": "block",
               "content": {
-                "mod": "corral-board",
+                "mod": "jammaloo-board",
                 "props": {
                   "role": "view-tabs"
                 }
@@ -115,7 +115,7 @@
           "type": "row",
           "children": [
             {
-              "id": "corral-view",
+              "id": "jammaloo-view",
               "type": "stack",
               "active": "main",
               "children": [
@@ -152,7 +152,7 @@
                   "id": "board",
                   "type": "block",
                   "content": {
-                    "mod": "corral-board"
+                    "mod": "jammaloo-board"
                   }
                 },
                 {

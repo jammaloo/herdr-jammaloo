@@ -2,7 +2,7 @@
 import { appHome, readTextFile, writeTextFile, exec } from "herdr";
 
 export const SCHEMA = 1;
-export const DIR = () => `${appHome()}/corral`;
+export const DIR = () => `${appHome()}/jammaloo`;
 export const FILE = () => `${DIR()}/board.json`;
 // Every save first copies the version it replaces here; the newest KEEP stay. Undo only reaches this window's
 // own changes since it opened; anything older is undone by hand (or by an agent) from these.

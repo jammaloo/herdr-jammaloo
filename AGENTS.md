@@ -1,8 +1,8 @@
 # Working on herdr-jammaloo
 
 The Jammaloo layout (`layouts/jammaloo.json`) uses the Agents sidebar
-(`mods/jammaloo-agents`), the tab bar (`mods/jammaloo-tabs`) and the Corral
-Board (`mods/corral-board`). Read `mods/corral-board/RECIPE.md` before changing
+(`mods/jammaloo-agents`), the tab bar (`mods/jammaloo-tabs`) and the Jammaloo
+Board (`mods/jammaloo-board`). Read `mods/jammaloo-board/RECIPE.md` before changing
 the board; its Watch out section lists the known traps.
 A local `STATE.md` (git-ignored, never commit it) may hold the maintainer's
 current status and notes; read it too if it exists.
@@ -18,21 +18,21 @@ current status and notes; read it too if it exists.
   plainly what you couldn't verify.
 - The board runs two ways; check a change that touches focus or keys in both:
   in the `jammaloo` layout (flipped with `cmd-shift-k`) and as a popup
-  (`herdr-app do mod.open --name corral-board`).
-- Demo data instead of the real board: `<appHome>/corral/demo.json` (see
+  (`herdr-app do mod.open --name jammaloo-board`).
+- Demo data instead of the real board: `<appHome>/jammaloo/demo.json` (see
   the recipe's Demo mode; `scripts/demo-board.json` is the one behind
   `preview.png`).
 
 ## Versions
 
 - One version, `0.1.N`, shown in the board's header (`BUILD` in
-  `mods/corral-board/main.js`) and stated in `README.md` (Status) and the
+  `mods/jammaloo-board/main.js`) and stated in `README.md` (Status) and the
   recipe (build).
 - Bump `BUILD` on every change you sync, so the header shows which build is
   running: between releases as `0.1.N-dev.M`.
 - Only the commit that gets pushed carries the plain `0.1.N`, with README and
   recipe matching. One pushed commit, one version; its message starts with
-  "Corral Board 0.1.N: " and says what changed.
+  "Jammaloo Board 0.1.N: " and says what changed.
 
 ## Releasing
 

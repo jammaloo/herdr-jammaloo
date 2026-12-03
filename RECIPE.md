@@ -8,9 +8,9 @@ your own columns, launch an agent for a task (optionally in a new git
 worktree) or resume an ended Claude or Codex conversation, here or on another
 machine; every action also has a key. The board fills Herdr's work area in
 place of your terminals. Choose Terminals, Board, or Agent Status at the top
-right. `cmd-shift-k` still toggles Terminals and Board.
+right, or cycle through the three tabs with `cmd-shift-k`.
 
-![Jammaloo layout with the Corral Board](preview.png)
+![Jammaloo layout with the Jammaloo Board](preview.png)
 
 Built on herdr-app 0.1.12 (a clone of `main` from 0.1.11).
 
@@ -24,15 +24,14 @@ Jammaloo starts with Herdr's `main` layout and changes:
 - Agent Status shows **Needs you**, **Working**, **Done**, and **Idle** columns
   with live counts. Cards show the program, title, space, terminal address,
   and last status report age when available. This view includes live
-  sub-agents of listed agents and is independent of the Corral Board's tasks.
+  sub-agents of listed agents and is independent of the Jammaloo Board's tasks.
 - The right sidebar contains only Changes. There is no Files button or panel.
 
 ## How it behaves
 
-- Click a view's tab to show it. `cmd-shift-k` switches between Board and
-  Terminals; from Agent Status it opens Board. The board takes the keyboard
-  when it shows, and the focused terminal pane gets it back when returning to
-  Terminals.
+- Click a tab to show it. `cmd-shift-k` cycles Terminals → Board →
+  Agent Status → Terminals. The board takes the keyboard when it shows,
+  and the focused terminal pane gets it back when returning to Terminals.
 - Going to an agent from the board (click, `1`–`9`, launch, resume) flips back
   and focuses that agent.
 - Clicking a card in Agent Status or an agent in the Agents sidebar reveals
@@ -43,18 +42,18 @@ Jammaloo starts with Herdr's `main` layout and changes:
 ## Built from
 
 - `layouts/jammaloo.json`: `layout.clone {name: "main", as: "jammaloo"}`, then
-  the `main` block (inside `work-body`) wrapped in a `stack` `corral-view`
-  (`active: "main"`): child `main` (the tab block), `board` (`corral-board`),
+  the `main` block (inside `work-body`) wrapped in a `stack` `jammaloo-view`
+  (`active: "main"`): child `main` (the tab block), `board` (`jammaloo-board`),
   and `agent-status` (`agent-status`). The `tabs` block (42px) becomes a
   `row` `top` (42px, `resizable: false`): `jammaloo-tabs` (weight 1, `window_drag`)
-  and `corral-view-tabs` (276px, `window_drag`, `{ "mod": "corral-board",
+  and `jammaloo-view-tabs` (276px, `window_drag`, `{ "mod": "jammaloo-board",
   "props": { "role": "view-tabs" } }`).
   The Files / Changes stack is replaced by a hidden `changes-panel` block.
-- `keys.json`: `"layout:jammaloo": { "cmd-shift-k": "corral-board.toggle" }`
+- `keys.json`: `"layout:jammaloo": { "cmd-shift-k": "jammaloo-board.toggle" }`
   (reaches the always-visible view tabs, including when the board itself is
-  hidden), and `"global": { "cmd-shift-k": "mod.open:corral-board" }`
+  hidden), and `"global": { "cmd-shift-k": "mod.open:jammaloo-board" }`
   (the board as a window in other layouts).
-- Mods: `corral-board`, `agent-status`, `jammaloo-agents` (select an agent and
+- Mods: `jammaloo-board`, `agent-status`, `jammaloo-agents` (select an agent and
   reveal Terminals), `jammaloo-tabs` (Changes only), and Herdr's shipped mods.
   The Agents and Tabs clones are based on Herdr 0.1.18.
 
@@ -69,7 +68,7 @@ Jammaloo starts with Herdr's `main` layout and changes:
 ## Done when
 
 - All three view tabs stay visible, and only the current tab is highlighted.
-  `cmd-shift-k` still switches between Board and Terminals.
+  `cmd-shift-k` advances to the next tab and wraps to Terminals.
   In Agent Status, clicking a card in any column reveals that agent's terminal.
 - With the board visible, clicking the already selected agent in the sidebar
   reveals Terminals and gives that agent's pane the keyboard.
