@@ -27,10 +27,11 @@ function agentLanes() {
   const queue = [];
   const seen = new Set();
   for (const a of agents()) {
+    const terminal = raw.get(a.address);
     const card = {
       address: a.address, pane: a.pane, program: a.program, space: a.space_name,
       title: a.pane_name || a.title || a.tab_name || a.program.name,
-      focused: a.focused, at: raw.get(a.address)?.status_ms,
+      focused: a.focused, at: terminal?.status_ms, startedAt: terminal?.created_ms,
     };
     groups[a.status].push(card);
     queue.push(card);
@@ -46,14 +47,20 @@ function agentLanes() {
       const card = {
         address: child.address, pane: null, program: child.program, space: owner.space,
         title: child.name || child.title || child.program?.name || child.address,
-        focused: false, at: child.status_ms,
+        focused: false, at: child.status_ms, startedAt: child.created_ms,
       };
       queue.push(card);
       const status = child.status === "error" ? "blocked" : child.status;
       if (Object.hasOwn(groups, status)) groups[status].push(card);
     }
   }
-  for (const [status] of LANES) groups[status].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  for (const [status] of LANES) {
+    groups[status].sort((a, b) => {
+      const aAt = a.at > 0 ? a.at : a.startedAt ?? 0;
+      const bAt = b.at > 0 ? b.at : b.startedAt ?? 0;
+      return bAt - aAt;
+    });
+  }
   return groups;
 }
 
@@ -78,7 +85,9 @@ function agentCard(t, color, card, now) {
     .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(card.title))
     .child(h_flex().gap(4).items_center().text_size(11).text_color(t.dim)
       .child(div().min_w(0).flex_1().truncate().child(card.space || ""))
-      .when(card.at > 0, el => el.child(div().flex_none().child(reportedAgo(card.at, now)))));
+      .child(div().flex_none().child(card.at > 0
+        ? `status ${reportedAgo(card.at, now)}`
+        : card.startedAt > 0 ? `started ${reportedAgo(card.startedAt, now)}` : "time unknown")));
 }
 
 export default class AgentStatus extends View {

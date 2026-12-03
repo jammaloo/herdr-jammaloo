@@ -21,7 +21,7 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   tabs. Jira is shown by default; only visible tabs appear in the cycle. The
   right sidebar offers Changes, not Files.
 
-Status: `0.1.26`. The Jammaloo layout runs on herdr-app 0.1.18.
+Status: `0.1.27`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup

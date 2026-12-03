@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.26` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.27` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Jammaloo" (13px semibold), the
-  build (`0.1.26`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.27`, 10.5px `dim`), a ⌨ mark (`accent` while the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
