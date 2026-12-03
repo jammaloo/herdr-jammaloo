@@ -8,17 +8,17 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Corral Board](preview.png)
 
-Built and used on herdr-app 0.1.12 / hc 0.1.17 (build `0.1.17`).
+Built on herdr-app 0.1.12 / hc 0.1.17 (Corral Board build `0.1.18`).
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Corral" (13px semibold), the
-  build (`0.1.17`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.18`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
-  while the key help shows), and "← Terminals" (corral layout) or "Close"
+  while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
   (window).
 - **Next up** (34px, `chrome`, bottom `border`), only while some Claude agent
   waits for you (idle, done or blocked) with a warm cache: "Next up" (11px
@@ -245,7 +245,7 @@ One full-size view on `canvas`, top to bottom:
   header or empty space, the column of a "+". A dropped card, the task an
   agent was dropped onto, a new task and an undone move are selected. The
   launch form closes when the selection leaves its card.
-- **Opening the board.** In the corral layout: the Board button in the top bar, or
+- **Opening the board.** In the Jammaloo layout: the Board button in the top bar, or
   `cmd-shift-k`, flips the work area between terminals and board; the board
   takes the keyboard when it shows, the terminal pane gets it back when it
   hides. Elsewhere: `cmd-shift-k` opens the board as a window (90%×85%) and
@@ -266,7 +266,7 @@ One full-size view on `canvas`, top to bottom:
   "none", "title": "Corral Board", "focusable": true, "overlay": { "kind":
   "window", "width": 0.9, "height": 0.85 } }`, `jsconfig.json` (`checkJs`).
   Plain JavaScript, no npm packages, no bundler.
-- **Props:** none → the board; `{ role: "pill" }` → the corral layout's
+- **Props:** none → the board; `{ role: "pill" }` → the layout's
   Board button in the top bar ("Board", or "Terminals" while the board
   shows; a blocked-color badge counting agents that need you or are done
   and unseen, sub-agents left out), which also receives `corral-board.toggle`: it is always
@@ -503,7 +503,7 @@ reload again.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.
-- In the corral layout `cmd-shift-k` flips to the board and `j` works at once;
+- In the Jammaloo layout `cmd-shift-k` flips to the board and `j` works at once;
   flipping back lets you type in the terminal at once.
 - Enter saves notes; Shift+Enter adds one line break; Esc on changed notes
   asks first.

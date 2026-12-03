@@ -1,4 +1,4 @@
-# herdr-corral
+# herdr-jammaloo
 
 My setup for the [Herdr app](https://herdr.dev): a Kanban board where your
 tasks hold the coding agents you start for them, packaged as a layout plus
@@ -12,23 +12,22 @@ small mods. Each mod works on its own.
   yet; drag and drop; launch an agent from a task (optionally in a new git
   worktree) or resume an ended Claude or Codex one, here or on another
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
-- **Corral layout** (`layouts/corral.json`): Herdr's main window with the
+- **Jammaloo layout** (`layouts/jammaloo.json`): Herdr's main window with the
   board one key (`cmd-shift-k`) or one click away.
 
-Status: `0.1.17`, in daily use. Built on herdr-app 0.1.12. Not yet tried: a
-Claude agent on another machine (its cache countdown and resume; Codex there
-works).
+Status: `0.1.18`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
 
-Ask your agent in Herdr: "add the layout from github.com/martinkozle/herdr-corral".
-It copies `layouts/corral.json` and `mods/corral-board`, merges `keys.json`
-into yours, and switches to the `corral` layout. `ctrl-shift-l` switches
-back.
+Ask your agent in Herdr: "add the layout from github.com/jammaloo/herdr-jammaloo".
+It copies `layouts/jammaloo.json` and the mods under `mods/`, merges
+`keys.json` into yours, and switches to the `jammaloo` layout. `ctrl-shift-l` cycles
+through installed layouts.
 
 ## Take a piece
 
-Each folder under `mods/` stands alone with its own `RECIPE.md`:
+The Corral Board also works without the layout:
 
 - `corral-board`: in any layout, `cmd-shift-k` (`mod.open:corral-board`)
   opens it as a window.

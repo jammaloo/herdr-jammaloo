@@ -1,5 +1,5 @@
 // Corral Board: your tasks in your columns, each holding the agents you started for it.
-// See RECIPE.md. Props: none → the board; { role: "pill" } → the corral layout's toggle.
+// See RECIPE.md. Props: none → the board; { role: "pill" } → the layout's toggle.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -15,7 +15,7 @@ const INBOX = "inbox";
 const CUSTOM = "__custom";
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.17";
+const BUILD = "0.1.18";
 
 // Demo mode, for screenshots: with corral/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -58,7 +58,7 @@ function askFocusSoon(cx) {
   });
 }
 
-// Flips the corral layout's work area between the terminals and the board.
+// Flips the layout's work area between the terminals and the board.
 function flip(to, refocus = true) {
   const stack = find(layout(), "corral-view");
   if (!stack) return false;

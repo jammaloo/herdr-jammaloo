@@ -1,7 +1,8 @@
-# Working on herdr-corral
+# Working on herdr-jammaloo
 
-A Herdr app layout (`layouts/corral.json`) plus the Corral Board mod
-(`mods/corral-board`). Read `mods/corral-board/RECIPE.md` before changing the
+The Jammaloo layout (`layouts/jammaloo.json`) uses the Jammaloo Agents
+sidebar (`mods/jammaloo-agents`) and the Corral Board (`mods/corral-board`).
+Read `mods/corral-board/RECIPE.md` before changing the
 board: it is the spec, and its Watch out section lists every trap found so far.
 A local `STATE.md` (git-ignored, never commit it) may hold the maintainer's
 current status and notes; read it too if it exists.
@@ -16,7 +17,7 @@ current status and notes; read it too if it exists.
   mouse in someone's open window: ask them to try interactions, and say
   plainly what you couldn't verify.
 - The board runs two ways; check a change that touches focus or keys in both:
-  in the `corral` layout (flipped with `cmd-shift-k`) and as a popup
+  in the `jammaloo` layout (flipped with `cmd-shift-k`) and as a popup
   (`herdr-app do mod.open --name corral-board`).
 - Demo data instead of the real board: `<appHome>/corral/demo.json` (see
   the recipe's Demo mode; `scripts/demo-board.json` is the one behind
