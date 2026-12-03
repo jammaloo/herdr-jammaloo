@@ -15,7 +15,8 @@ function find(node, id) {
 }
 
 function openTerminal(target, command = "pane.focus") {
-  if (find(layout(), "corral-view")?.active === "board") {
+  const stack = find(layout(), "corral-view");
+  if (stack && stack.active !== "main") {
     run("layout.select", { stack: "corral-view", child: "main" });
   }
   run(command, target);

@@ -95,16 +95,16 @@
               "window_drag": true
             },
             {
-              "id": "corral-toggle",
+              "id": "corral-view-tabs",
               "type": "block",
               "content": {
                 "mod": "corral-board",
                 "props": {
-                  "role": "pill"
+                  "role": "view-tabs"
                 }
               },
               "size": {
-                "px": 112
+                "px": 276
               },
               "window_drag": true
             }
@@ -153,6 +153,13 @@
                   "type": "block",
                   "content": {
                     "mod": "corral-board"
+                  }
+                },
+                {
+                  "id": "agent-status",
+                  "type": "block",
+                  "content": {
+                    "mod": "agent-status"
                   }
                 }
               ]

@@ -1,5 +1,5 @@
 // Corral Board: your tasks in your columns, each holding the agents you started for it.
-// See RECIPE.md. Props: none → the board; { role: "pill" } → the layout's toggle.
+// See RECIPE.md. Props: none → the board; { role: "view-tabs" } → the layout's view tabs.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -18,7 +18,7 @@ const INBOX = "inbox";
 const CUSTOM = "__custom";
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.20";
+const BUILD = "0.1.21";
 
 // Demo mode, for screenshots: with corral/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -61,18 +61,19 @@ function askFocusSoon(cx) {
   });
 }
 
-// Flips the layout's work area between the terminals and the board.
+// Select a work-area view; the unqualified shortcut still toggles Terminals and Board.
 function flip(to, refocus = true) {
   const stack = find(layout(), "corral-view");
-  if (!stack) return false;
+  if (!stack) return;
   const child = to ?? (stack.active === "board" ? "main" : "board");
+  if (child === stack.active) return;
   run("layout.select", { stack: "corral-view", child });
   // The keyboard follows: the board takes it when it renders next; the terminals get their focused pane back.
   if (child === "board") setShared("corral.focusAt", Date.now());
   // A plain switch back gives the keyboard to the focused pane; callers that just focused an agent pass
   // refocus = false, or this would focus the previous pane again (focused() hasn't caught up yet).
-  else if (refocus) { const f = focused(); if (f?.pane) run("pane.focus", { pane: f.pane }); }
-  return true;
+  else if (child === "main" && refocus) { const f = focused(); if (f?.pane) run("pane.focus", { pane: f.pane }); }
+  return child;
 }
 
 // A theme color with this alpha (two hex digits). Theme colors may already carry one (#rrggbbaa).
@@ -169,8 +170,13 @@ const COL_MENU = [["rename", "Rename", "r"], ["left", "Move left", "h"], ["right
 export default class Board extends View {
   init(_props, cx) {
     this.role = props()?.role ?? "board";
-    if (this.role === "pill") {
-      cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "toggle") { flip(); askFocusSoon(cx); } cx.notify(); } });
+    if (this.role === "view-tabs") {
+      cx.spawn(async (cx) => {
+        for (;;) {
+          if ((await nextCommand()) === "toggle" && flip() === "board") askFocusSoon(cx);
+          cx.notify();
+        }
+      });
       return;
     }
     this.store = new Store();
@@ -1798,28 +1804,36 @@ export default class Board extends View {
       }));
   }
 
-  pill(t) {
-    const showing = find(layout(), "corral-view")?.active === "board";
+  viewTabs(t) {
+    const current = find(layout(), "corral-view")?.active;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
     const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
     const needs = src.agents().filter((a) => (a.status === "blocked" || a.status === "done") && !sub.has(a.address)).length;
-    // Match the Changes button in the tab bar, including its chrome and bottom border.
-    return h_flex().size_full().pr(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
-      .child(h_flex().id("pill").h(26).px(8).gap(5).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
-        .bg(showing ? t.selected : t.chrome).text_color(showing ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
-        .tooltip("cmd-shift-k")
+    const tab = (child, label) => {
+      const active = current === child;
+      return h_flex().id(`view-${child}`).h(29).px(9).gap(5).flex_none().items_center().rounded(7).text_size(12.8)
+        .border(1).border_color(active ? t.border : t.chrome)
+        .bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.muted)
+        .when(!active, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+        .when(child !== "agent-status", el => el.tooltip("cmd-shift-k"))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { flip(); askFocusSoon(cx); cx.notify(); })
-        .child(svg(`${ICONS}/layers.svg`).size(14))
-        .child(showing ? "Terminals" : "Board")
-        .when(needs > 0, (el) => el.child(div().px(5).h(16).rounded(4).flex().items_center().bg(alpha(t.blocked, "33")).text_color(t.blocked)
-          .text_size(10.5).font_semibold().id("needs").tooltip(`${needs} waiting for you`).child(String(needs)))));
+        .on_click((_e, cx) => {
+          if (flip(child) === "board") askFocusSoon(cx);
+          cx.notify();
+        })
+        .child(label);
+    };
+    const boardTab = tab("board", "Board").when(needs > 0, el => el.child(div().px(5).h(16).rounded(4).flex().items_center()
+      .bg(alpha(t.blocked, "33")).text_color(t.blocked).text_size(10.5).font_semibold().id("needs")
+      .tooltip(`${needs} waiting for you`).child(String(needs))));
+    return h_flex().size_full().pr(10).gap(4).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+      .child(tab("main", "Terminals")).child(boardTab).child(tab("agent-status", "Agent Status"));
   }
 
   render(cx) {
     const t = theme();
-    if (this.role === "pill") return this.pill(t);
+    if (this.role === "view-tabs") return this.viewTabs(t);
     const now = Date.now();
     this.terms = new Map(src.terminals().map((x) => [x.address, x]));
     this.ags = new Map(src.agents().map((a) => [a.address, a]));

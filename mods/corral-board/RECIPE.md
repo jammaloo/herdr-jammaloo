@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Corral Board](preview.png)
 
-Corral Board build `0.1.20` uses Herdr 0.1.18's window mouse events.
+Corral Board build `0.1.21` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Corral" (13px semibold), the
-  build (`0.1.20`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.21`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
@@ -247,11 +247,10 @@ One full-size view on `canvas`, top to bottom:
   header or empty space, the column of a "+". A dropped card, the task an
   agent was dropped onto, a new task and an undone move are selected. The
   launch form closes when the selection leaves its card.
-- **Opening the board.** In the Jammaloo layout: the Board button in the top bar, or
-  `cmd-shift-k`, flips the work area between terminals and board; the board
-  takes the keyboard when it shows, the terminal pane gets it back when it
-  hides. Elsewhere: `cmd-shift-k` opens the board as a window (90%×85%) and
-  closes it again.
+- **Opening the board.** In the Jammaloo layout: click Board or Terminals in
+  the top bar, or toggle with `cmd-shift-k`. The board takes the keyboard
+  when it shows; the terminal pane gets it back when it hides. Elsewhere:
+  `cmd-shift-k` opens the board as a window (90%×85%) and closes it again.
 - **Live.** The board redraws on Herdr's data changes, reloads when
   `board.json` changes on disk, re-reads a Claude transcript when it changes,
   and checks everything every 30s (the countdown, session ids, rejoining
@@ -268,11 +267,10 @@ One full-size view on `canvas`, top to bottom:
   "none", "title": "Corral Board", "focusable": true, "overlay": { "kind":
   "window", "width": 0.9, "height": 0.85 } }`, `jsconfig.json` (`checkJs`).
   Plain JavaScript, no npm packages, no bundler.
-- **Props:** none → the board; `{ role: "pill" }` → the layout's
-  Board button in the top bar ("Board", or "Terminals" while the board
-  shows; a blocked-color badge counting agents that need you or are done
-  and unseen, sub-agents left out), which also receives `corral-board.toggle`: it is always
-  on screen, and Herdr delivers a mod's commands only to copies on screen.
+- **Props:** none → the board; `{ role: "view-tabs" }` → the layout's three
+  view tabs. The Board tab shows a blocked-color badge for agents that need
+  you or are done and unseen, excluding sub-agents. The tabs also receive
+  `corral-board.toggle`: they stay on screen when the board is hidden.
 - **State:** `~/.config/herdr-app/corral/board.json`, read with
   `readTextFile`, written with `writeTextFile(path, text, expected)` (refused
   when stale: reload, re-apply, retry up to 3 times), watched with
@@ -431,8 +429,8 @@ reload again.
   `render` either. The board starts one long-lived task in `init` and wakes
   it from `render` to take the keyboard.
 - **A hidden stack child doesn't render.** A request made while it's hidden
-  (the flip's focus request) must be repeated after it shows: the Board button
-  asks again 120ms after flipping.
+  (the flip's focus request) must be repeated after it shows: the view tabs
+  ask again 120ms after switching to Board.
 - **`pane.focus` then `focused()`:** `focused()` hasn't caught up yet; refocusing
   "the focused pane" right after a `pane.focus` undoes it.
 - **A text box that disappears while it has the keyboard sends no `blur`**
