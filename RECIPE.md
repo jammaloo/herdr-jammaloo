@@ -16,16 +16,17 @@ Built on herdr-app 0.1.12 (a clone of `main` from 0.1.11).
 
 ## What you see
 
-Jammaloo starts with Herdr's `main` layout and adds:
+Jammaloo starts with Herdr's `main` layout and changes:
 
-- A **Board button** at the top bar's right end, beside Files and Changes
-  and drawn like them (26px, 12px text, `muted` on `chrome`, `hover` on
+- A **Board button** at the top bar's right end, beside Changes
+  and drawn like it (26px, 12px text, `muted` on `chrome`, `hover` on
   hover): a layers icon and "Board", or "Terminals" on `selected` while the
   board shows; a badge in the blocked color (15% fill) counting agents that
   need you or are done and unseen, then the Inbox count in `dim`.
-- The work area (left of the Files / Changes panel) is a stack of two views:
+- The work area is a stack of two views:
   the active tab, as in main, and the Corral Board
   (`mods/corral-board/RECIPE.md`).
+- The right sidebar contains only Changes. There is no Files button or panel.
 
 ## How it behaves
 
@@ -36,6 +37,7 @@ Jammaloo starts with Herdr's `main` layout and adds:
   and focuses that agent.
 - Clicking an agent in the Agents sidebar reveals Terminals and focuses the
   selected agent. A sub-agent without a pane still opens in Peek.
+- Changes starts hidden and remembers whether it was open in each space.
 - Everything else is Herdr (main).
 
 ## Built from
@@ -44,21 +46,23 @@ Jammaloo starts with Herdr's `main` layout and adds:
   the `main` block (inside `work-body`) wrapped in a `stack` `corral-view`
   (`active: "main"`): child `main` (the tab block, unchanged) and child
   `board` (`{ "mod": "corral-board" }`). The `tabs` block (42px) becomes a
-  `row` `top` (42px, `resizable: false`): `tabs` (weight 1, `window_drag`)
+  `row` `top` (42px, `resizable: false`): `jammaloo-tabs` (weight 1, `window_drag`)
   and `corral-toggle` (112px, `window_drag`, `{ "mod": "corral-board",
   "props": { "role": "pill" } }`).
+  The Files / Changes stack is replaced by a hidden `changes-panel` block.
 - `keys.json`: `"layout:jammaloo": { "cmd-shift-k": "corral-board.toggle" }`
   (reaches the Board button's copy of the mod: Herdr sends `<mod>.<command>`
   only to copies on screen, and the board copy is hidden while terminals show) and `"global": { "cmd-shift-k":
   "mod.open:corral-board" }` (the board as a window in other layouts).
-- Mods: `corral-board`, `jammaloo-agents` (a clone of the Herdr 0.1.18 Agents
-  mod with the terminal view switch on agent clicks), and Herdr's shipped mods.
+- Mods: `corral-board`, `jammaloo-agents` (select an agent and reveal Terminals),
+  `jammaloo-tabs` (Changes only), and Herdr's shipped mods. The first-party
+  clones are based on Herdr 0.1.18.
 
 ## Watch out
 
 - The clone stops following updates to Herdr's `main`; when a new Herdr
-  changes `main`, clone it again and redo the two edits above.
-- `jammaloo-agents` does not receive updates to the shipped Agents mod.
+  changes `main`, clone it again and redo the layout edits above.
+- The Jammaloo Agents and Tabs clones do not receive updates to the shipped mods.
 - `cmd-shift-k` is macOS; on Linux and Windows use `ctrl-shift-k`.
 - A mod reload (or switching layouts) shows the terminals again.
 
@@ -68,5 +72,7 @@ Jammaloo starts with Herdr's `main` layout and adds:
   the board and back; `cmd-shift-k` does the same, keyboard included.
 - With the board visible, clicking the already selected agent in the sidebar
   reveals Terminals and gives that agent's pane the keyboard.
+- Jammaloo has no Files button. Changes still opens and closes; other layouts
+  keep their own panels.
 - In the `main` layout, `cmd-shift-k` opens the board as a window and closes
   it.

@@ -1,9 +1,9 @@
 # Working on herdr-jammaloo
 
-The Jammaloo layout (`layouts/jammaloo.json`) uses the Jammaloo Agents
-sidebar (`mods/jammaloo-agents`) and the Corral Board (`mods/corral-board`).
-Read `mods/corral-board/RECIPE.md` before changing the
-board: it is the spec, and its Watch out section lists every trap found so far.
+The Jammaloo layout (`layouts/jammaloo.json`) uses the Agents sidebar
+(`mods/jammaloo-agents`), the tab bar (`mods/jammaloo-tabs`) and the Corral
+Board (`mods/corral-board`). Read `mods/corral-board/RECIPE.md` before changing
+the board; its Watch out section lists the known traps.
 A local `STATE.md` (git-ignored, never commit it) may hold the maintainer's
 current status and notes; read it too if it exists.
 

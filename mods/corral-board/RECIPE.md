@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Corral Board](preview.png)
 
-Corral Board build `0.1.19` uses Herdr 0.1.18's window mouse events.
+Corral Board build `0.1.20` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Corral" (13px semibold), the
-  build (`0.1.19`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.20`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"

@@ -18,7 +18,7 @@ const INBOX = "inbox";
 const CUSTOM = "__custom";
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.19";
+const BUILD = "0.1.20";
 
 // Demo mode, for screenshots: with corral/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -1804,8 +1804,7 @@ export default class Board extends View {
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
     const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
     const needs = src.agents().filter((a) => (a.status === "blocked" || a.status === "done") && !sub.has(a.address)).length;
-    // A button at the top bar's right end, drawn like the tabs bar's Files and Changes (which it sits beside):
-    // the bar's own background and bottom border around it.
+    // Match the Changes button in the tab bar, including its chrome and bottom border.
     return h_flex().size_full().pr(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
       .child(h_flex().id("pill").h(26).px(8).gap(5).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
         .bg(showing ? t.selected : t.chrome).text_color(showing ? t.foreground : t.muted).hover((s) => s.bg(t.hover))

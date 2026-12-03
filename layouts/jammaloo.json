@@ -87,7 +87,7 @@
               "id": "tabs",
               "type": "block",
               "content": {
-                "mod": "tabs"
+                "mod": "jammaloo-tabs"
               },
               "size": {
                 "weight": 1
@@ -158,31 +158,11 @@
               ]
             },
             {
-              "id": "panel",
-              "type": "column",
-              "children": [
-                {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "children": [
-                    {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "files"
-                      }
-                    },
-                    {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
-                      }
-                    }
-                  ],
-                  "active": "files"
-                }
-              ],
+              "id": "changes-panel",
+              "type": "block",
+              "content": {
+                "mod": "changes"
+              },
               "size": {
                 "px": 368
               },

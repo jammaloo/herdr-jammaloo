@@ -13,9 +13,10 @@ small mods. Each mod works on its own.
   worktree) or resume an ended Claude or Codex one, here or on another
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
 - **Jammaloo layout** (`layouts/jammaloo.json`): Herdr's main window with the
-  board one key (`cmd-shift-k`) or one click away.
+  board one key (`cmd-shift-k`) or one click away. The right sidebar offers
+  Changes, not Files.
 
-Status: `0.1.19`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.20`. The Jammaloo layout was verified on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
