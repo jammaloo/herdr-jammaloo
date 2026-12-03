@@ -19,7 +19,7 @@ Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle]
   status; click a card to open its terminal. The right sidebar offers
   Changes, not Files.
 
-Status: `0.1.23`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.24`. The Jammaloo layout was verified on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup

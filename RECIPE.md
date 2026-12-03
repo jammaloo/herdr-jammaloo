@@ -30,8 +30,8 @@ Jammaloo starts with Herdr's `main` layout and changes:
 ## How it behaves
 
 - Click a tab to show it. `cmd-shift-k` cycles Terminals → Board →
-  Agent Status → Terminals. The board takes the keyboard when it shows,
-  and the focused terminal pane gets it back when returning to Terminals.
+  Agent Status → Terminals. Board takes the keyboard when it shows, the tab
+  strip holds it in Agent Status, and the focused pane gets it back in Terminals.
 - Going to an agent from the board (click, `1`–`9`, launch, resume) flips back
   and focuses that agent.
 - Clicking a card in Agent Status or an agent in the Agents sidebar reveals

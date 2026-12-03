@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.23` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.24` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Jammaloo" (13px semibold), the
-  build (`0.1.23`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.24`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
@@ -431,6 +431,8 @@ reload again.
 - **A hidden stack child doesn't render.** A request made while it's hidden
   (the flip's focus request) must be repeated after it shows: the view tabs
   ask again 120ms after switching to Board.
+  Each retry checks that Board is still visible. Agent Status hands keyboard
+  focus to the always-visible tab strip so the shortcut keeps working.
 - **`pane.focus` then `focused()`:** `focused()` hasn't caught up yet; refocusing
   "the focused pane" right after a `pane.focus` undoes it.
 - **A text box that disappears while it has the keyboard sends no `blur`**
@@ -509,6 +511,8 @@ reload again.
 - In the Jammaloo layout, starting at Terminals, three presses of `cmd-shift-k`
   show Board, Agent Status, then Terminals. The board receives `j` when shown;
   the terminal receives typing again on return.
+- Cycle quickly from Board to Agent Status and pause there. The next
+  `cmd-shift-k` returns to Terminals without a click.
 - Enter saves notes; Shift+Enter adds one line break; Esc on changed notes
   asks first.
 - Deleting a non-empty column is refused; Clear empties Done into `archive`.

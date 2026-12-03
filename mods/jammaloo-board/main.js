@@ -19,7 +19,7 @@ const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.23";
+const BUILD = "0.1.24";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -51,6 +51,10 @@ function find(node, id) {
   if (node?.id === id) return node;
   for (const c of node?.children ?? []) { const f = find(c, id); if (f) return f; }
   return null;
+}
+
+function boardShown(inOverlay = !!props()?.overlay) {
+  return inOverlay || find(layout(), "jammaloo-view")?.active === "board";
 }
 
 // Asks the board for the keyboard again once the flip has applied: the first ask (in flip) re-renders
@@ -172,10 +176,10 @@ export default class Board extends View {
   init(_props, cx) {
     this.role = props()?.role ?? "board";
     if (this.role === "view-tabs") {
+      this.focus = cx.focus_handle();
       cx.spawn(async (cx) => {
         for (;;) {
-          if ((await nextCommand()) === "toggle" && flip() === "board") askFocusSoon(cx);
-          cx.notify();
+          if ((await nextCommand()) === "toggle") this.switchView(cx);
         }
       });
       return;
@@ -230,9 +234,10 @@ export default class Board extends View {
         await new Promise((resolve) => { this.wakeFocus = resolve; });
         this.wakeFocus = null;
         // Never out of a text box that has (or was just given) the keyboard.
+        // A rapid switch can hide this copy while a retry is asleep.
         for (const ms of [0, 60, 200]) {
           if (ms) await cx.sleep(ms);
-          if (this.inputs.size || this.rename || this.notesEdit || this.boxJustFocused()) break;
+          if (!boardShown() || this.inputs.size || this.rename || this.notesEdit || this.boxJustFocused()) break;
           this.focus.focus();
         }
         cx.notify();
@@ -301,8 +306,7 @@ export default class Board extends View {
   boxJustFocused() { return Date.now() - (this.boxAt ?? 0) < 400; }
   // The board takes the keyboard back from a box that closed, unless another box was just given it.
   refocus(closing) {
-    const shown = !!props()?.overlay || find(layout(), "jammaloo-view")?.active === "board";
-    if (shown && (!this.boxJustFocused() || this.lastBox === closing)) this.focus.focus();
+    if (boardShown() && (!this.boxJustFocused() || this.lastBox === closing)) this.focus.focus();
   }
   task(id) { return this.board.tasks.find((t) => t.id === id); }
   change(fn, cx) { cx.spawn(async (cx) => { await this.store.change(fn); cx.notify(); }); }
@@ -1805,6 +1809,15 @@ export default class Board extends View {
       }));
   }
 
+  switchView(cx, to) {
+    const child = flip(to);
+    if (child === "board") askFocusSoon(cx);
+    // Agent Status has no keyboard target of its own. Keep shortcuts on the
+    // visible tab strip instead of leaving focus in the departing view.
+    if ((child ?? to) === "agent-status") this.focus.focus();
+    cx.notify();
+  }
+
   viewTabs(t) {
     const current = find(layout(), "jammaloo-view")?.active;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
@@ -1819,16 +1832,14 @@ export default class Board extends View {
         .when(!active, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
         .tooltip("Cycle views: cmd-shift-k")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => {
-          if (flip(child) === "board") askFocusSoon(cx);
-          cx.notify();
-        })
+        .on_click((_e, cx) => this.switchView(cx, child))
         .child(label)
         .when(child === "board" && needs > 0, el => el.child(div().px(5).h(16).rounded(4).flex().items_center()
           .bg(alpha(t.blocked, "33")).text_color(t.blocked).text_size(10.5).font_semibold().id("needs")
           .tooltip(`${needs} waiting for you`).child(String(needs))));
     };
     return h_flex().size_full().pr(10).gap(4).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+      .id("view-tabs").track_focus(this.focus)
       .children(VIEW_TABS.map(([id, label]) => tab(id, label)));
   }
 
@@ -1880,7 +1891,7 @@ export default class Board extends View {
     // shortly after, in case the app hands the keyboard back to the terminal pane after the switch.
     // Once per request, plus once when first shown as a popup (nothing asks there): grabbing it on every
     // render would pull the keyboard out of a text box the moment it opens (issue #1).
-    const shown = inOverlay || find(layout(), "jammaloo-view")?.active === "board";
+    const shown = boardShown(inOverlay);
     // A popup takes it once when it opens and ignores flips (they are another copy's, maybe in another window).
     if (shown && ((!inOverlay && ask && ask !== this.focusedAt) || (inOverlay && !this.overlayFocused))) {
       this.focusedAt = ask;
