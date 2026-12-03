@@ -104,7 +104,7 @@
                 }
               },
               "size": {
-                "px": 276
+                "px": 356
               },
               "window_drag": true
             }
@@ -160,6 +160,16 @@
                   "type": "block",
                   "content": {
                     "mod": "agent-status"
+                  }
+                },
+                {
+                  "id": "jira",
+                  "type": "block",
+                  "content": {
+                    "mod": "jammaloo-jira",
+                    "props": {
+                      "jammalooView": true
+                    }
                   }
                 }
               ]

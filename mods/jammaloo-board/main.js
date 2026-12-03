@@ -8,6 +8,7 @@ import { Store, newId, DIR } from "./store.js";
 import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupUrl } from "./cache.js";
 import { Codex } from "./codex.js";
 import { GhPrs } from "./gh.js";
+import { JiraLaunchQueue } from "./jira.js";
 
 const ICONS = "mods/workspace-chrome";
 const COL_W = 280;
@@ -17,9 +18,12 @@ const DRAG_EDGE = 56;
 const INBOX = "inbox";
 const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
+const JIRA_TAB = ["jira", "Jira"];
+const JIRA_VISIBLE = "jammaloo.jiraVisible";
+const viewTabs = () => shared(JIRA_VISIBLE) === true ? [...VIEW_TABS, JIRA_TAB] : VIEW_TABS;
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.24";
+const BUILD = "0.1.25";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -70,7 +74,8 @@ function askFocusSoon(cx) {
 function flip(to, refocus = true) {
   const stack = find(layout(), "jammaloo-view");
   if (!stack) return;
-  const child = to ?? VIEW_TABS[(VIEW_TABS.findIndex(([id]) => id === stack.active) + 1) % VIEW_TABS.length][0];
+  const tabs = viewTabs();
+  const child = to ?? tabs[(tabs.findIndex(([id]) => id === stack.active) + 1) % tabs.length][0];
   if (child === stack.active) return;
   run("layout.select", { stack: "jammaloo-view", child });
   // The keyboard follows: the board takes it when it renders next; the terminals get their focused pane back.
@@ -177,11 +182,15 @@ export default class Board extends View {
     this.role = props()?.role ?? "board";
     if (this.role === "view-tabs") {
       this.focus = cx.focus_handle();
+      this.jiraLaunches = new JiraLaunchQueue();
       cx.spawn(async (cx) => {
         for (;;) {
-          if ((await nextCommand()) === "toggle") this.switchView(cx);
+          const command = await nextCommand();
+          if (command === "toggle") this.switchView(cx);
+          else if (command === "jira-launches") cx.spawn(() => this.jiraLaunches.drain());
         }
       });
+      cx.spawn(() => this.jiraLaunches.drain());
       return;
     }
     this.store = new Store();
@@ -1812,14 +1821,14 @@ export default class Board extends View {
   switchView(cx, to) {
     const child = flip(to);
     if (child === "board") askFocusSoon(cx);
-    // Agent Status has no keyboard target of its own. Keep shortcuts on the
-    // visible tab strip instead of leaving focus in the departing view.
-    if ((child ?? to) === "agent-status") this.focus.focus();
+    // Keep shortcuts on the tab strip until a pane or an input takes focus.
+    if (["agent-status", "jira"].includes(child ?? to)) this.focus.focus();
     cx.notify();
   }
 
   viewTabs(t) {
     const current = find(layout(), "jammaloo-view")?.active;
+    const jiraVisible = shared(JIRA_VISIBLE) === true;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
     const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
@@ -1840,7 +1849,18 @@ export default class Board extends View {
     };
     return h_flex().size_full().pr(10).gap(4).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
       .id("view-tabs").track_focus(this.focus)
-      .children(VIEW_TABS.map(([id, label]) => tab(id, label)));
+      .children(viewTabs().map(([id, label]) => tab(id, label)))
+      .child(div().id("toggle-jira").flex_none().h(29).px(7).flex().items_center().rounded(7)
+        .text_size(12).text_color(t.muted).cursor_pointer().hover(s => s.bg(t.hover))
+        .tooltip(jiraVisible ? "Hide Jira tab" : "Show Jira tab")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          if (jiraVisible && current === "jira") this.switchView(cx, "main");
+          setShared(JIRA_VISIBLE, !jiraVisible);
+          if (!jiraVisible) this.switchView(cx, "jira");
+          else cx.notify();
+        })
+        .child(jiraVisible ? "−" : "+ Jira"));
   }
 
   render(cx) {

@@ -5,6 +5,8 @@ tasks hold the coding agents you start for them, packaged as a layout plus
 small mods. Each mod works on its own.
 
 Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle](https://github.com/martinkozle).
+The optional Jira view is adapted from [Herdr Mission Control](https://github.com/CiprianSpiridon/herdr-mission-control)
+([upstream source](https://github.com/CiprianSpiridon/herdr-mission-control/tree/594284673251bf085d2395b301868147de6e7ca3/mission-control-jira)).
 
 ![Jammaloo Board with demo tasks](preview.png)
 
@@ -19,7 +21,7 @@ Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle]
   status; click a card to open its terminal. The right sidebar offers
   Changes, not Files.
 
-Status: `0.1.24`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.25`. The Jammaloo layout runs on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -28,9 +30,22 @@ Ask your agent in Herdr: "add the layout from github.com/jammaloo/herdr-jammaloo
 It copies `layouts/jammaloo.json` and the mods under `mods/`, merges
 `keys.json` into yours, and switches to the `jammaloo` layout. `ctrl-shift-l` cycles
 through installed layouts.
-In Jammaloo, `cmd-shift-k` cycles Terminals → Board → Agent Status → Terminals.
+In Jammaloo, `cmd-shift-k` cycles Terminals → Board → Agent Status → Jira (if shown) → Terminals.
 When updating the keys, replace the old global binding and remove the earlier
 `cmd-shift-k` entry under `layout:jammaloo`. Keep only the global cycle command.
+
+### Jira (optional)
+
+Click **+ Jira** in the view strip to show the tab. Click **−** beside Jira
+to hide it. The preference is remembered. Jira needs `node` (22 or newer)
+on Herdr's PATH. In Jira, open **Set up** to add a Jira Cloud connection and
+bind a space's repository to a project or JQL filter. Existing Mission Control
+Jira connections and repository bindings are reused.
+
+Use the Jira issue's agent button to launch into its space with the Jira
+issue as context. The agent opens in Terminals and a task with the issue link
+and the agent is added to **In progress** on the Board. Reopening a launch
+doesn't duplicate the card or move it back if you already moved it.
 
 Upgrading from `0.1.21`? Close the old board before installing. Move the
 folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
@@ -60,6 +75,10 @@ resume) and keeps its data in `~/.config/herdr-app/jammaloo/` (`board.json`
 plus its last 50 versions in `backups/`). Its only network use: if GitHub's
 `gh` is installed and logged in, it asks GitHub (as you) every few minutes
 whether the board's github.com PRs are open, draft, merged or closed.
+The optional Jira mod reads Jira Cloud as your configured account and shares
+Mission Control's local profile and launch storage in `mission-control/`. It
+doesn't update Jira issues. It calls the local Herdr launcher and, if selected,
+uses `git` and the configured setup scripts to create a worktree.
 
 Undo (`u`) and redo (`U`) cover the board window's own changes since it opened. For
 anything older, restore a file from `jammaloo/backups/` over `board.json` (or
