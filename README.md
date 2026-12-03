@@ -21,7 +21,7 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   tabs. Jira is shown by default; only visible tabs appear in the cycle. The
   right sidebar offers Changes, not Files.
 
-Status: `0.1.27`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies.
+Status: `0.1.28`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
