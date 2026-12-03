@@ -19,7 +19,7 @@ const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.22";
+const BUILD = "0.1.23";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".

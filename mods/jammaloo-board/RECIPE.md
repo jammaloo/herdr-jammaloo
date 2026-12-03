@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.22` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.23` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Jammaloo" (13px semibold), the
-  build (`0.1.22`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.23`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
@@ -250,7 +250,7 @@ One full-size view on `canvas`, top to bottom:
 - **Opening the board.** In the Jammaloo layout, click Board in the top bar
   or cycle to it with `cmd-shift-k`. The board takes the keyboard when it
   shows; the focused terminal pane gets it back when returning to Terminals.
-  In other layouts, `cmd-shift-k` opens or closes the board window (90%×85%).
+  Open the standalone board with `herdr-app do mod.open --name jammaloo-board`.
 - **Live.** The board redraws on Herdr's data changes, reloads when
   `board.json` changes on disk, re-reads a Claude transcript when it changes,
   and checks everything every 30s (the countdown, session ids, rejoining

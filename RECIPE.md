@@ -49,10 +49,9 @@ Jammaloo starts with Herdr's `main` layout and changes:
   and `jammaloo-view-tabs` (276px, `window_drag`, `{ "mod": "jammaloo-board",
   "props": { "role": "view-tabs" } }`).
   The Files / Changes stack is replaced by a hidden `changes-panel` block.
-- `keys.json`: `"layout:jammaloo": { "cmd-shift-k": "jammaloo-board.toggle" }`
-  (reaches the always-visible view tabs, including when the board itself is
-  hidden), and `"global": { "cmd-shift-k": "mod.open:jammaloo-board" }`
-  (the board as a window in other layouts).
+- `keys.json`: `"global": { "cmd-shift-k": "jammaloo-board.toggle" }`.
+  This is the only binding for the chord. A separate popup binding can take
+  the keystroke before it reaches the always-visible Jammaloo view tabs.
 - Mods: `jammaloo-board`, `agent-status`, `jammaloo-agents` (select an agent and
   reveal Terminals), `jammaloo-tabs` (Changes only), and Herdr's shipped mods.
   The Agents and Tabs clones are based on Herdr 0.1.18.
@@ -74,5 +73,5 @@ Jammaloo starts with Herdr's `main` layout and changes:
   reveals Terminals and gives that agent's pane the keyboard.
 - Jammaloo has no Files button. Changes still opens and closes; other layouts
   keep their own panels.
-- In the `main` layout, `cmd-shift-k` opens the board as a window and closes
-  it.
+- `herdr-app do mod.open --name jammaloo-board` still opens the standalone
+  board. `cmd-shift-k` never opens it.

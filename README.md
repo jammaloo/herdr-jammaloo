@@ -19,7 +19,7 @@ Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle]
   status; click a card to open its terminal. The right sidebar offers
   Changes, not Files.
 
-Status: `0.1.22`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.23`. The Jammaloo layout was verified on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -28,7 +28,9 @@ Ask your agent in Herdr: "add the layout from github.com/jammaloo/herdr-jammaloo
 It copies `layouts/jammaloo.json` and the mods under `mods/`, merges
 `keys.json` into yours, and switches to the `jammaloo` layout. `ctrl-shift-l` cycles
 through installed layouts.
-`cmd-shift-k` cycles Terminals → Board → Agent Status → Terminals.
+In Jammaloo, `cmd-shift-k` cycles Terminals → Board → Agent Status → Terminals.
+When updating the keys, replace the old global binding and remove the earlier
+`cmd-shift-k` entry under `layout:jammaloo`. Keep only the global cycle command.
 
 Upgrading from `0.1.21`? Close the old board before installing. Move the
 folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
@@ -40,8 +42,8 @@ after installing `jammaloo-board`.
 
 The Jammaloo Board also works without the layout:
 
-- `jammaloo-board`: in any layout, `cmd-shift-k` (`mod.open:jammaloo-board`)
-  opens it as a window.
+- `jammaloo-board`: open it as a separate window with
+  `herdr-app do mod.open --name jammaloo-board`.
 
 If the files don't work on your Herdr version, have your agent rebuild from the
 `RECIPE.md`. The recipes are the source of truth; the code is one build of them.
