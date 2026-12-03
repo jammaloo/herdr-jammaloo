@@ -2,8 +2,8 @@
 // See RECIPE.md. Props: none → the board; { role: "view-tabs" } → the layout's view tabs.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Checkbox, Button } from "gpui-base";
+import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, openOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
 import { Store, newId, DIR } from "./store.js";
 import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupUrl } from "./cache.js";
 import { Codex } from "./codex.js";
@@ -19,11 +19,22 @@ const INBOX = "inbox";
 const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
 const JIRA_TAB = ["jira", "Jira"];
-const JIRA_VISIBLE = "jammaloo.jiraVisible";
-const viewTabs = () => shared(JIRA_VISIBLE) === true ? [...VIEW_TABS, JIRA_TAB] : VIEW_TABS;
+const VIEWS = [...VIEW_TABS, JIRA_TAB];
+const VISIBILITY = "jammaloo.viewVisibility";
+const DEFAULT_VISIBILITY = Object.fromEntries(VIEWS.map(([id]) => [id, true]));
+const visibility = () => {
+  const saved = shared(VISIBILITY);
+  return { ...DEFAULT_VISIBILITY, ...(saved && typeof saved === "object" ? saved : {}) };
+};
+const viewTabs = () => {
+  const current = visibility();
+  const visible = VIEWS.filter(([id]) => current[id] !== false);
+  return visible.length ? visible : [VIEW_TABS[0]];
+};
+
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.25";
+const BUILD = "0.1.26";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -193,6 +204,7 @@ export default class Board extends View {
       cx.spawn(() => this.jiraLaunches.drain());
       return;
     }
+    if (this.role === "view-settings") return;
     this.store = new Store();
     this.cache = new Cache();
     this.codex = new Codex();
@@ -1820,15 +1832,51 @@ export default class Board extends View {
 
   switchView(cx, to) {
     const child = flip(to);
-    if (child === "board") askFocusSoon(cx);
-    // Keep shortcuts on the tab strip until a pane or an input takes focus.
-    if (["agent-status", "jira"].includes(child ?? to)) this.focus.focus();
+    if (child === "board" && this.role !== "view-settings") askFocusSoon(cx);
+    // Keep shortcuts on the tab strip; settings checkboxes retain focus inside the modal.
+    if (["agent-status", "jira"].includes(child ?? to)) this.focus?.focus();
     cx.notify();
   }
+  openViewSettings() {
+    openOverlay({ mod: "jammaloo-board", kind: "dialog", width: 380, height: 342, props: { role: "view-settings" } });
+  }
+
+  toggleView(id, shown, cx) {
+    const current = visibility();
+    if (!shown && viewTabs().length === 1) return;
+    setShared(VISIBILITY, { ...current, [id]: shown });
+    if (!shown && find(layout(), "jammaloo-view")?.active === id) {
+      this.switchView(cx, viewTabs()[0][0]);
+    } else cx.notify();
+  }
+
+  viewSettings(t) {
+    const current = visibility();
+    const shown = viewTabs();
+    const row = ([id, label]) => {
+      const checked = current[id];
+      const last = checked && shown.length === 1;
+      return Checkbox.new(`view-setting-${id}`).checked(checked).disabled(last)
+        .accessibility_label(`${label} tab`)
+        .on_change((value, cx) => this.toggleView(id, value, cx))
+        .w_full().px(10).py(8).rounded(7).bg(t.surface).hover((s) => s.bg(t.hover))
+        .child(h_flex().gap(10).items_center().child(div().size(16).rounded(4)
+          .border(1).border_color(checked ? t.accent : t.border).bg(checked ? t.accent : t.input)
+          .flex().items_center().justify_center().text_size(11).text_color(t.accent_foreground)
+          .child(checked ? "✓" : "")).child(label));
+    };
+    return v_flex().size_full().p(20).gap(12).bg(t.chrome)
+      .child(h_flex().items_center().justify_between().child(div().text_size(17).font_semibold().text_color(t.foreground).child("Jammaloo settings"))
+        .child(div().id("close-view-settings").px(7).py(3).rounded(5).cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover))
+          .accessibility_label("Close settings")
+          .on_click((_e, _cx) => closeOverlay(props()?.overlay)).child("×")))
+      .child(div().text_size(12).text_color(t.muted).child("Show or hide views. At least one view must stay visible."))
+      .children(VIEWS.map(row));
+  }
+
 
   viewTabs(t) {
     const current = find(layout(), "jammaloo-view")?.active;
-    const jiraVisible = shared(JIRA_VISIBLE) === true;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
     const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
@@ -1847,25 +1895,20 @@ export default class Board extends View {
           .bg(alpha(t.blocked, "33")).text_color(t.blocked).text_size(10.5).font_semibold().id("needs")
           .tooltip(`${needs} waiting for you`).child(String(needs))));
     };
+    if (this.role === "view-settings") return this.viewSettings(t);
     return h_flex().size_full().pr(10).gap(4).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
       .id("view-tabs").track_focus(this.focus)
       .children(viewTabs().map(([id, label]) => tab(id, label)))
-      .child(div().id("toggle-jira").flex_none().h(29).px(7).flex().items_center().rounded(7)
-        .text_size(12).text_color(t.muted).cursor_pointer().hover(s => s.bg(t.hover))
-        .tooltip(jiraVisible ? "Hide Jira tab" : "Show Jira tab")
+      .child(Button.new("jammaloo-view-settings").h(29).w(30).p(5).rounded(7)
+        .accessibility_label("Jammaloo layout settings").tooltip("Jammaloo layout settings")
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => {
-          if (jiraVisible && current === "jira") this.switchView(cx, "main");
-          setShared(JIRA_VISIBLE, !jiraVisible);
-          if (!jiraVisible) this.switchView(cx, "jira");
-          else cx.notify();
-        })
-        .child(jiraVisible ? "−" : "+ Jira"));
+        .on_click(() => this.openViewSettings())
+        .child(image(`${ICONS}/settings.svg`).w(16).h(16)));
   }
 
   render(cx) {
     const t = theme();
-    if (this.role === "view-tabs") return this.viewTabs(t);
+    if (this.role === "view-tabs" || this.role === "view-settings") return this.viewTabs(t);
     const now = Date.now();
     this.terms = new Map(src.terminals().map((x) => [x.address, x]));
     this.ags = new Map(src.agents().map((a) => [a.address, a]));

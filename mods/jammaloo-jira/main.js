@@ -2828,7 +2828,9 @@ var MissionControlJira = class extends View {
     });
   }
   panelEnabled() {
-    return !this.props.jammalooView || herdr.shared("jammaloo.jiraVisible") === true;
+    if (!this.props.jammalooView) return true;
+    const visible = herdr.shared("jammaloo.viewVisibility");
+    return !visible || visible.jira !== false;
   }
   syncFromWorld(cx, { force = false } = {}) {
     if (this.closed || this.role !== "panel") return;

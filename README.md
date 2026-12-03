@@ -16,12 +16,12 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   yet; drag and drop; launch an agent from a task (optionally in a new git
   worktree) or resume an ended Claude or Codex one, here or on another
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
-- **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**, and
-  **Agent Status** at the top right. Agent Status groups live agents by
-  status; click a card to open its terminal. The right sidebar offers
-  Changes, not Files.
+- **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**,
+  **Agent Status**, and **Jira**, plus a settings cog for showing and hiding
+  tabs. Jira is shown by default; only visible tabs appear in the cycle. The
+  right sidebar offers Changes, not Files.
 
-Status: `0.1.25`. The Jammaloo layout runs on herdr-app 0.1.18.
+Status: `0.1.26`. The Jammaloo layout runs on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -30,17 +30,17 @@ Ask your agent in Herdr: "add the layout from github.com/jammaloo/herdr-jammaloo
 It copies `layouts/jammaloo.json` and the mods under `mods/`, merges
 `keys.json` into yours, and switches to the `jammaloo` layout. `ctrl-shift-l` cycles
 through installed layouts.
-In Jammaloo, `cmd-shift-k` cycles Terminals → Board → Agent Status → Jira (if shown) → Terminals.
+In Jammaloo, `cmd-shift-k` cycles through all visible tabs and wraps around.
 When updating the keys, replace the old global binding and remove the earlier
 `cmd-shift-k` entry under `layout:jammaloo`. Keep only the global cycle command.
 
 ### Jira (optional)
 
-Click **+ Jira** in the view strip to show the tab. Click **−** beside Jira
-to hide it. The preference is remembered. Jira needs `node` (22 or newer)
-on Herdr's PATH. In Jira, open **Set up** to add a Jira Cloud connection and
-bind a space's repository to a project or JQL filter. Existing Mission Control
-Jira connections and repository bindings are reused.
+Click the **settings cog** in the view strip to hide or show any tab. Jira is
+shown by default. Settings persist between sessions. Jira needs `node` (22 or
+newer) on Herdr's PATH. In Jira, open **Set up** to add a Jira Cloud connection
+and bind a space's repository to a project or JQL filter. Existing Mission
+Control Jira connections and repository bindings are reused.
 
 Use the Jira issue's agent button to launch into its space with the Jira
 issue as context. The agent opens in Terminals and a task with the issue link

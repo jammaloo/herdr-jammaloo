@@ -18,23 +18,25 @@ Built on herdr-app 0.1.12 (a clone of `main` from 0.1.11).
 
 Jammaloo starts with Herdr's `main` layout and changes:
 
-- **Terminals**, **Board**, and **Agent Status** tabs sit beside Changes. The
-  current tab has a border and `selected` fill. Board carries a badge for
-  agents that need you or are done and unseen.
+- **Terminals**, **Board**, **Agent Status**, and **Jira** tabs sit beside
+  Changes. The settings cog opens per-tab visibility controls; Jira is on by
+  default. The current tab has a border and `selected` fill. Board carries a
+  badge for agents that need you or are done and unseen.
 - Agent Status shows **Needs you**, **Working**, **Done**, and **Idle** columns
   with live counts. Cards show the program, title, space, terminal address,
   and last status report age when available. This view includes live
   sub-agents of listed agents and is independent of the Jammaloo Board's tasks.
-- **+ Jira** shows the Mission Control Jira view; **−** hides it. The
-  remembered visibility determines whether Jira appears in the tab cycle.
+- The settings cog opens layout settings, where any view can be hidden or
+  shown. Jira starts shown. Visibility persists and hidden tabs are skipped
+  while cycling.
 - The right sidebar contains only Changes. There is no Files button or panel.
 
 ## How it behaves
 
-- Click a tab to show it. `cmd-shift-k` cycles Terminals → Board →
-  Agent Status → Jira (if shown) → Terminals. Board takes the keyboard
-  when shown, the tab strip holds it on Agent Status or Jira until an input
-  takes focus, and Terminals restores the focused pane.
+- Click a tab to show it. `cmd-shift-k` cycles through every visible view,
+  in order: Terminals → Board → Agent Status → Jira (unless hidden), and wraps.
+  Board takes the keyboard when shown; the tab strip holds it on Agent Status
+  or Jira until an input takes focus. Terminals restores the focused pane.
 - Going to an agent from the board (click, `1`–`9`, launch, resume) flips back
   and focuses that agent.
 - Clicking a card in Agent Status or an agent in the Agents sidebar reveals
@@ -53,11 +55,10 @@ Jammaloo starts with Herdr's `main` layout and changes:
   the `main` block (inside `work-body`) wrapped in a `stack` `jammaloo-view`
   (`active: "main"`): child `main` (the tab block), `board` (`jammaloo-board`),
   `agent-status` (`agent-status`), and `jira` (`jammaloo-jira`, with
-  `{ "jammalooView": true }`). The `tabs` block (42px) becomes a
-  `row` `top` (42px, `resizable: false`): `jammaloo-tabs` (weight 1, `window_drag`)
-  and `jammaloo-view-tabs` (356px, `window_drag`, `{ "mod": "jammaloo-board",
-  "props": { "role": "view-tabs" } }`).
-  The Files / Changes stack is replaced by a hidden `changes-panel` block.
+  `{ "jammalooView": true }`). The `tabs` block (42px) becomes a `row` `top`
+  (42px, `resizable: false`): `jammaloo-tabs` (weight 1, `window_drag`) and
+  `jammaloo-view-tabs` (356px, `window_drag`, `{ "mod": "jammaloo-board",
+  "props": { "role": "view-tabs" } }`). The right-side Changes block remains available alongside these views.
 - `keys.json`: `"global": { "cmd-shift-k": "jammaloo-board.toggle" }`.
   This is the only binding for the chord. A separate popup binding can take
   the keystroke before it reaches the always-visible Jammaloo view tabs.
@@ -80,9 +81,9 @@ Jammaloo starts with Herdr's `main` layout and changes:
 
 ## Done when
 
-- The three default view tabs stay visible. `cmd-shift-k` skips hidden Jira
-  and includes it after Agent Status when shown; only the current tab is
-  highlighted. Show/hide survives a restart.
+- The settings cog opens controls for all four views; Jira is visible by
+  default. Hiding a view removes its tab and skips it in cycling; settings
+  persist across app restarts. At least one view stays enabled.
   In Agent Status, clicking a card in any column reveals that agent's terminal.
 - A quick or configured Jira launch opens its agent and adds one **In
   progress** card with the issue link. Reopening it after moving the card
