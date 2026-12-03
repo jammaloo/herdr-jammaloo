@@ -15,7 +15,7 @@ small mods. Each mod works on its own.
 - **Jammaloo layout** (`layouts/jammaloo.json`): Herdr's main window with the
   board one key (`cmd-shift-k`) or one click away.
 
-Status: `0.1.18`. The Jammaloo layout was verified on herdr-app 0.1.18.
+Status: `0.1.19`. The Jammaloo layout was verified on herdr-app 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup

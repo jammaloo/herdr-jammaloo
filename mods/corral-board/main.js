@@ -3,7 +3,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { agents, terminals, spaces, panes, machines, theme, run, exec, hc, props, layout, closeOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
+import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
 import { Store, newId, DIR } from "./store.js";
 import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupUrl } from "./cache.js";
 import { Codex } from "./codex.js";
@@ -11,11 +11,14 @@ import { GhPrs } from "./gh.js";
 
 const ICONS = "mods/workspace-chrome";
 const COL_W = 280;
+const COL_GAP = 10;
+const COL_STRIDE = COL_W + COL_GAP;
+const DRAG_EDGE = 56;
 const INBOX = "inbox";
 const CUSTOM = "__custom";
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.18";
+const BUILD = "0.1.19";
 
 // Demo mode, for screenshots: with corral/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -960,6 +963,7 @@ export default class Board extends View {
 
   key(e, cx) {
     const k = e.keystroke;
+    if (k === "escape" && this.press) { this.endDrag(null, cx); return; }
     // Whatever a key selects is scrolled into view (render does it, once the columns are known). Not on a
     // click: the board would jump under the mouse as a drag starts.
     this.reveal = true;
@@ -1319,12 +1323,82 @@ export default class Board extends View {
       .child(h_flex().pl(10).child(more("prs-less", "less", "Back to the newest of each repository", () => { this.pickAgent = null; })));
   }
 
-  // Hover bookkeeping shared by cards and column bodies while dragging.
-  track(e, over, cx) {
-    this.mouse = e.position;
-    if (this.press && !this.drag && Math.abs(e.position.x - this.press.x) + Math.abs(e.position.y - this.press.y) > 4) this.drag = true;
-    if (this.drag) { this.over = over; cx.notify(); }
+  maxScroll() {
+    return Math.max(0, this.cols.length * COL_STRIDE + COL_GAP - (this.viewW ?? 0));
+  }
+
+  scrollTo(x) {
+    const next = Math.max(0, Math.min(this.maxScroll(), x));
+    if (next === (this.scrollX ?? 0)) return false;
+    this.scrollX = next;
+    if (this.drag && this.over) {
+      // The pointer stays still while the columns move. Keep the preview only
+      // while its column is still under the pointer; release hit-tests afresh.
+      const at = this.dragPoint.x + next - COL_GAP;
+      const col = at >= 0 && at % COL_STRIDE < COL_W ? this.cols[Math.floor(at / COL_STRIDE)] : null;
+      if (col?.id !== this.over.col) this.over = null;
+    }
+    return true;
+  }
+
+  edgeScroll() {
+    const { x, y, h } = this.dragPoint;
+    const w = this.viewW;
+    if (x < 0 || x >= w || y < 0 || y >= h) return 0;
+    const edge = Math.min(DRAG_EDGE, w / 2);
+    if (x < edge) return -18 * (1 - x / edge);
+    if (w - x < edge) return 18 * (1 - (w - x) / edge);
+    return 0;
+  }
+
+  dragMove(e, cx) {
+    const press = this.press;
+    if (!press) return;
+    if (e.pressed_button !== "left") { this.endDrag(null, cx); return; }
+    if (!this.drag && Math.abs(e.position.x - press.x) + Math.abs(e.position.y - press.y) <= 4) return;
+    this.drag = true;
+    const zoom = this.viewZoom ?? 1;
+    this.dragPoint = { x: e.local_position.x / zoom, y: e.local_position.y / zoom, h: e.bounds.height / zoom };
+    cx.notify();
+    if (this.scrollingPress === press || !this.edgeScroll()) return;
+    this.scrollingPress = press;
+    cx.spawn(async (cx) => {
+      try {
+        // No idle timer, and no second loop if more moves arrive at the edge.
+        while (this.press === press && !this.archiveView) {
+          await cx.sleep(16);
+          if (this.press !== press || this.archiveView) break;
+          const dx = this.edgeScroll();
+          if (!dx || !this.scrollTo((this.scrollX ?? 0) + dx)) break;
+          cx.notify();
+        }
+      } finally {
+        if (this.scrollingPress === press) this.scrollingPress = null;
+      }
+    });
+  }
+
+  track(over, cx) {
+    if (this.drag) this.over = over;
     cx.stop_propagation();
+  }
+
+  cardTarget(e, col, item, i) {
+    const h = e.bounds?.height ?? 40;
+    const y = e.local_position?.y ?? 0;
+    const attach = (this.press?.kind === "inbox" || this.press?.kind === "agent") && item.kind === "task" && y > h * 0.25 && y < h * 0.75;
+    return attach ? { col: col.id, task: item.id } : { col: col.id, index: y < h / 2 ? i : i + 1 };
+  }
+
+  endDrag(over, cx) {
+    if (!this.press) return;
+    if (this.drag) {
+      this.over = over;
+      this.drop(cx);
+      this.dragEnd = Date.now();
+    }
+    this.press = this.drag = this.over = null;
+    cx.notify();
   }
 
   // A task's agent rows as shown: live (and away) first, then ended; each with its state.
@@ -1397,12 +1471,8 @@ export default class Board extends View {
         this.pickAgent = null;
         cx.notify();
       })
-      .on_mouse_move((e, cx) => {
-        const h = e.bounds?.height ?? 40;
-        const local = e.position.y - (e.bounds?.y ?? 0);
-        const attach = (this.press?.kind === "inbox" || this.press?.kind === "agent") && item.kind === "task" && local > h * 0.25 && local < h * 0.75;
-        this.track(e, attach ? { task: item.id } : { col: col.id, index: local < h / 2 ? i : i + 1 }, cx);
-      })
+      .on_mouse_move((e, cx) => this.track(this.drag ? this.cardTarget(e, col, item, i) : null, cx))
+      .on_mouse_up("left", (e, cx) => { if (this.drag) this.endDrag(this.cardTarget(e, col, item, i), cx); })
       .on_click((_e, cx) => {
         if (this.wasDrag()) return;
         if (item.kind === "inbox") this.goTo(item.agent);
@@ -1615,14 +1685,15 @@ export default class Board extends View {
     // A click on a column's empty space or header selects it (the click then reaches the board, which takes
     // the keyboard).
     const pickCol = (_e, cx) => { if (this.sel.c !== col.index) this.sel = { c: col.index, i: 0 }; this.follow = null; this.cardMenu = null; cx.notify(); };
+    // In a gap, keep the insertion point from the adjacent card. When the
+    // pointer arrives from a different column, drop at this column's end.
+    const bodyTarget = () => this.over?.col === col.id && this.over.index != null ? this.over : { col: col.id, index: col.items.length };
     return v_flex().id(`col-${col.id}`).w(COL_W).flex_none().min_h(0).on_mouse_down("left", pickCol)
       .child(header)
       .when(!!menu, (el) => el.child(menu))
       .child(v_flex().id(`cb-${col.id}`).flex_1().min_h(0).overflow_y_scroll().gap(6)
-        // The column's own space: the gaps between cards, and below the last. In a gap, the spot the mouse
-        // came from (the half of the card above or below) still holds; only coming in from elsewhere, or
-        // below the last card, means its end.
-        .on_mouse_move((e, cx) => this.track(e, this.over?.col === col.id && this.over.index != null ? this.over : { col: col.id, index: col.items.length }, cx))
+        .on_mouse_move((_e, cx) => this.track(this.drag ? bodyTarget() : null, cx))
+        .on_mouse_up("left", (_e, cx) => { if (this.drag) this.endDrag(bodyTarget(), cx); })
         .children(cards)
         .when(col.items.length === 0 && inbox, (el) => el.child(div().px(4).text_size(11.5).text_color(t.dim).child(filtering ? "No agent matches the filter." : "Agents you start in Herdr wait here until you give them a task.")))
         // An empty column shows no selected card, so the selection is this outline instead.
@@ -1769,15 +1840,12 @@ export default class Board extends View {
       this.sel.i = Math.max(0, Math.min(Math.max(0, cols[this.sel.c].items.length - 1), this.sel.i));
     }
     // After a key: the selected column (or the one a moved task is headed to) scrolls fully into view.
-    if (this.reveal && cols.length && this.viewW) {
+    if (!this.drag && this.reveal && cols.length && this.viewW) {
       const c = this.follow?.c ?? this.sel.c;
-      const left = 10 + c * (COL_W + 10);
-      const max = Math.max(0, cols.length * (COL_W + 10) + 10 - this.viewW);
-      let x = this.scrollX ?? 0;
-      if (left - 10 < x) x = left - 10;
-      else if (left + COL_W + 10 > x + this.viewW) x = left + COL_W + 10 - this.viewW;
-      this.scrollX = Math.max(0, Math.min(max, x));
-      if (!this.follow) this.reveal = false;
+      const left = c * COL_STRIDE;
+      const x = this.scrollX ?? 0;
+      if (left < x) this.scrollTo(left);
+      else if (left + COL_STRIDE + COL_GAP > x + this.viewW) this.scrollTo(left + COL_STRIDE + COL_GAP - this.viewW);
     }
     // The launch form belongs to the selected card: it closes when the selection leaves it or the task goes.
     if (this.open && !this.follow && (!this.task(this.open) || cols[this.sel.c]?.items[this.sel.i]?.id !== this.open)) { this.open = null; this.launch = null; }
@@ -1805,8 +1873,9 @@ export default class Board extends View {
       this.overlayFocused = inOverlay;
       this.wakeFocus?.();
     }
-    const ghost = this.drag && this.press && this.mouse && this.origin
-      ? div().absolute().left(this.mouse.x - this.origin.x - this.press.dx).top(this.mouse.y - this.origin.y - this.press.dy).w(COL_W - 8)
+    const zoom = this.viewZoom ?? 1;
+    const ghost = this.drag && this.press && this.dragPoint
+      ? div().absolute().left(this.dragPoint.x - this.press.dx / zoom).top(this.dragPoint.y - this.press.dy / zoom).w(COL_W - 8)
         .p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface).opacity(0.9).text_size(13).text_color(t.foreground).child(this.press.title)
       : null;
     const s = this.store;
@@ -1818,17 +1887,9 @@ export default class Board extends View {
       .on_action("corral_newline", (_e, cx) => { (this.notesEdit?.state ?? (this.open && this.launch?.msg))?.replace?.("\n"); cx.notify(); })
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_down("left", (_e, cx) => { this.focus.focus(); this.colMenu = null; this.cardMenu = null; cx.notify(); })
-      .on_mouse_move((e, cx) => {
-        this.origin = { x: e.bounds.x, y: e.bounds.y };
-        this.mouse = e.position;
-        if (this.drag) { this.over = null; cx.notify(); }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        if (this.drag) { this.drop(cx); this.dragEnd = Date.now(); }
-        this.press = null; this.drag = null; this.over = null;
-        cx.notify();
-      })
-      .on_hover((h, cx) => { if (!h && this.press) { this.press = this.drag = this.over = null; cx.notify(); } })
+      .on_mouse_move(() => { if (this.drag) this.over = null; })
+      .on_mouse_up("left", (_e, cx) => this.endDrag(null, cx))
+      .on_hover((h, cx) => { if (!h) this.endDrag(null, cx); })
       .child(h_flex().id("hdr").h(40).px(14).gap(10).flex_none().items_center().bg(t.chrome).border_b(1).border_color(t.border)
         .child(div().text_size(13).font_semibold().child("Corral"))
         .child(div().text_size(10.5).text_color(t.dim).child(BUILD))
@@ -1856,17 +1917,20 @@ export default class Board extends View {
       // so a vertical swipe that reaches a column's end never turns into a sideways scroll.
       .when(!!this.archiveView, (el) => el.child(this.archivePanel(t)))
       .when(!this.archiveView, (el) => el.child(div().id("cols-view").flex_1().min_h(0).w_full().relative().overflow_hidden()
-        .on_size_change((size, cx) => { this.viewW = size.width; cx.notify(); })
+        .on_size_change((size, cx) => {
+          this.viewZoom = Number(settings().zoom) || 1;
+          this.viewW = size.width / this.viewZoom;
+          this.scrollTo(this.scrollX ?? 0);
+          cx.notify();
+        })
+        .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
         .on_scroll_wheel((e, cx) => {
           const dx = e.modifiers?.shift && !e.delta.x ? e.delta.y : e.delta.x;
-          if (!dx) return;
-          const max = Math.max(0, cols.length * (COL_W + 10) + 10 - (this.viewW ?? 0));
-          const next = Math.max(0, Math.min(max, (this.scrollX ?? 0) - dx));
-          if (next !== this.scrollX) { this.scrollX = next; cx.notify(); }
+          if (dx && this.scrollTo((this.scrollX ?? 0) - dx)) cx.notify();
         })
-        .child(h_flex().id("cols").absolute().top(0).bottom(0).left(-(this.scrollX ?? 0)).p(10).gap(10).items_stretch()
-          .children(cols.map((c) => this.column(t, c, now))))))
-      .when(!!this.bottomBar(t), (el) => el.child(this.bottomBar(t)))
-      .when(!!ghost, (el) => el.child(ghost));
+        .child(h_flex().id("cols").absolute().top(0).bottom(0).left(-(this.scrollX ?? 0)).p(COL_GAP).gap(COL_GAP).items_stretch()
+          .children(cols.map((c) => this.column(t, c, now))))
+        .when(!!ghost, (el) => el.child(ghost))))
+      .when(!!this.bottomBar(t), (el) => el.child(this.bottomBar(t)));
   }
 }

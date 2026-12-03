@@ -8,14 +8,14 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Corral Board](preview.png)
 
-Built on herdr-app 0.1.12 / hc 0.1.17 (Corral Board build `0.1.18`).
+Corral Board build `0.1.19` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
 One full-size view on `canvas`, top to bottom:
 
 - **Header** (40px, `chrome`, bottom `border`): "Corral" (13px semibold), the
-  build (`0.1.18`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
+  build (`0.1.19`, 10.5px `dim`), a ⌨ mark (`accent` while the board has the
   keyboard, faint `dim` when a click is needed first), the filter field
   (180px, "Filter tasks ( / )": its key is in the placeholder), then on the right "+ Task", "?" (lit
   while the key help shows), and "← Terminals" (embedded in a layout) or "Close"
@@ -85,6 +85,8 @@ One full-size view on `canvas`, top to bottom:
   agent; renaming it (`e`) or dragging it to a column makes it a task.
 - **Drag** (press, move 4px): a ghost card follows the pointer, the lifted
   card fades to 35%, and an `accent` line shows where it lands.
+  Hold the pointer near either edge of the columns while dragging to scroll
+  sideways. Move back from the edge to stop, or release on the destination.
   - A task → a column: placed at the line.
   - An Inbox entry → a column: a new task holding that agent.
   - An Inbox entry or an agent row → the middle of a task card (the card
@@ -498,6 +500,9 @@ reload again.
 - A task dragged to the fourth spot of another column lands there; dragging an
   Inbox entry onto a task adds the agent (`hc get <t>` shows `corral.task`);
   dragging an agent row back to the Inbox removes it and its label.
+- Drag a task from the first task column to a column off screen. Hold at the
+  right edge without moving the mouse, then release on the newly visible
+  column. The task lands in that column; the left edge scrolls back.
 - Launch opens a named tab in the chosen space with the agent running, its row
   on the card, and Herdr showing it.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
