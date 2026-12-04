@@ -2201,9 +2201,29 @@ function age(value, now2) {
   const minutes = Math.max(0, Math.floor((now2 - value) / 6e4));
   return minutes === 0 ? "just now" : minutes < 60 ? minutes + "m ago" : Math.floor(minutes / 60) + "h ago";
 }
+function statusLanes(data, visible, filtered) {
+  const lanes = [], byStatus = new Map();
+  for (const group of visible) {
+    for (const issue of data) {
+      if (issue.statusGroup !== group.key) continue;
+      const name = issue.statusName.trim(), key = name.toLowerCase();
+      let lane = byStatus.get(key);
+      if (!lane) {
+        lane = { id: lanes.length, title: name, color: group.color, rows: [] };
+        byStatus.set(key, lane);
+        lanes.push(lane);
+      }
+    }
+    for (const issue of filtered[group.key]) {
+      byStatus.get(issue.statusName.trim().toLowerCase()).rows.push(issue);
+    }
+  }
+  return lanes;
+}
+
 function renderIssueBoard(options, cx) {
   const props2 = { id: "issue-board", ...options }, t = colors(), { id: id2, mod, state, view } = props2, data = view.data || [], narrow = (props2.width ?? state.width) < 768;
-  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(data, visible, filtered), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
   const unavailable = !data.length && ["error", "setup", "unbound"].includes(view.state), loading = !data.length && view.state === "loading", unknown = unavailable || loading;
   const choices = /* @__PURE__ */ new Map();
   for (const issue of data) {
@@ -2228,11 +2248,15 @@ function renderIssueBoard(options, cx) {
     state.selectStatus(group.key, eventCx);
   }))];
   const filters = (props2.width ?? state.width) < 360 ? v_flex3().id(id2 + "-filters-wrapped").gap(3).child(h_flex3().gap(3).items_center().children(filterButtons.slice(0, 2))).child(h_flex3().gap(3).items_center().children(filterButtons.slice(2))) : h_flex3().gap(3).items_center().children(filterButtons).child(div3().flex_1());
-  const column = (group) => {
-    const rows = filtered[group.key], content = v_flex3().id(id2 + "-cards-" + group.key).gap(8).min_w(0).children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow))).when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + group.key).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : "No " + group.title.toLowerCase() + " issues")));
-    return v_flex3().id(id2 + "-column-" + group.key).min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9).when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0)).child(h_flex3().gap(6).px(2).h(22).items_center().child(div3().size(5).rounded_full().bg(t[group.color] || t.dim)).child(div3().text_size(11).font_semibold().text_color(t.muted).child(group.title)).child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 }))).child(narrow ? content : content.flex_1().min_h(0).overflow_y_scrollbar());
+  const column = (lane) => {
+    const rows = lane.rows, content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0).children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow))).when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + lane.id).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : "No " + lane.title.toLowerCase() + " issues")));
+    return v_flex3().id(id2 + "-column-" + lane.id).min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9).when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0)).child(h_flex3().gap(6).px(2).h(22).items_center().child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim)).child(div3().text_size(11).font_semibold().text_color(t.muted).child(lane.title)).child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 }))).child(narrow ? content : content.flex_1().min_h(0).overflow_y_scrollbar());
   };
-  const body = narrow ? v_flex3().id(id2 + "-stacked").flex_1().min_h(0).overflow_y_scrollbar().gap(16).children(visible.map(column)) : h_flex3().id(id2 + "-columns").flex_1().min_h(0).items_start().overflow_x_scroll().gap(12).children(visible.map(column));
+  const body = !lanes.length
+    ? v_flex3().id(id2 + "-empty-board").flex_1().min_h(0).items_center().justify_center().text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : state.status === "all" ? "No issues" : "No " + visible[0].title.toLowerCase() + " issues")
+    : narrow
+      ? v_flex3().id(id2 + "-stacked").flex_1().min_h(0).overflow_y_scrollbar().gap(16).children(lanes.map(column))
+      : h_flex3().id(id2 + "-columns").flex_1().min_h(0).items_start().overflow_x_scroll().gap(12).children(lanes.map(column));
   const errors = view.errors || [], snapshotTimes = (view.bindings || []).map((b) => b.snapshot?.fetchedAt).filter(Number.isFinite), fetchedAt = snapshotTimes.length ? Math.min(...snapshotTimes) : null;
   const footer = h_flex3().gap(8).items_center().text_size(10).text_color(t.dim).child(div3().flex_1().min_w(0).truncate().child(loading ? "Loading" : unavailable ? "Source unavailable" : String(count) + (state.query || state.status !== "all" ? " / " + data.length : "") + " loaded" + (fetchedAt !== null ? " · " + (errors.length ? "Cached · " : "") + "Updated " + age(fetchedAt, props2.now ?? Date.now()) : ""))).when(Boolean(view.truncated), (el) => el.child(label(view.limitReached ? "Select a space to see more" : "More results", { muted: true, size: 10 }))).when(Boolean(view.truncated && !view.limitReached && (view.bindings || []).some((b) => b.snapshot?.cursor)), (el) => el.child(textButton(id2 + "-load-more", "Load more", (_e, eventCx) => {
     eventCx.stop_propagation();
