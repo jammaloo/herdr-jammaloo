@@ -2201,11 +2201,10 @@ function age(value, now2) {
   const minutes = Math.max(0, Math.floor((now2 - value) / 6e4));
   return minutes === 0 ? "just now" : minutes < 60 ? minutes + "m ago" : Math.floor(minutes / 60) + "h ago";
 }
-function statusLanes(data, visible, filtered) {
+function statusLanes(visible, filtered) {
   const lanes = [], byStatus = new Map();
   for (const group of visible) {
-    for (const issue of data) {
-      if (issue.statusGroup !== group.key) continue;
+    for (const issue of filtered[group.key]) {
       const name = issue.statusName.trim(), key = name.toLowerCase();
       let lane = byStatus.get(key);
       if (!lane) {
@@ -2213,9 +2212,7 @@ function statusLanes(data, visible, filtered) {
         byStatus.set(key, lane);
         lanes.push(lane);
       }
-    }
-    for (const issue of filtered[group.key]) {
-      byStatus.get(issue.statusName.trim().toLowerCase()).rows.push(issue);
+      lane.rows.push(issue);
     }
   }
   return lanes;
@@ -2223,7 +2220,7 @@ function statusLanes(data, visible, filtered) {
 
 function renderIssueBoard(options, cx) {
   const props2 = { id: "issue-board", ...options }, t = colors(), { id: id2, mod, state, view } = props2, data = view.data || [], narrow = (props2.width ?? state.width) < 768;
-  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(data, visible, filtered), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
   const unavailable = !data.length && ["error", "setup", "unbound"].includes(view.state), loading = !data.length && view.state === "loading", unknown = unavailable || loading;
   const choices = /* @__PURE__ */ new Map();
   for (const issue of data) {
