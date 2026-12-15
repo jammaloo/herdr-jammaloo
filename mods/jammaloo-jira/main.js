@@ -1679,7 +1679,9 @@ async function launchVerified(input, io) {
         d.sessionProposal = proposal;
         d.proofKind = proposal ? mode : null;
       });
-      await bindings.propose({ requestId: id2, originId: r.originId, session: proposal });
+      // The journal proves no tab was attempted; retire only this request's expired proposal before retrying.
+      const recoveryRecorded = record.tabAttempted === false && !record.ack ? [id2] : [];
+      await bindings.propose({ requestId: id2, originId: r.originId, session: proposal }, { recoveryRecorded });
       const spec = record.worktreeSpec || await prepareWorktree(r, { spaceName: destinationSpace.name, exec: io.exec });
       record = await journal.update(id2, owner, (d) => {
         d.worktreeSpec = spec;
