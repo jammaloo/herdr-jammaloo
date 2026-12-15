@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.31` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.32` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -112,8 +112,9 @@ One full-size view on `canvas`, top to bottom:
     `w` toggles a new worktree, `i` goes back to the message,
     `enter` launches, `esc` closes the form. One control per row (space and agent, each under a small label; message;
     worktree), each with its faint key hint in one gutter on the left (hidden while typing). No separate key line: `esc` and the Launch ↵ button cover the rest.
-  - **New worktree** (☐ checkbox, `w`): a branch field (Enter launches). The
-    agent starts in a git worktree where Herdr's worktree mod keeps them,
+  - **New worktree** (☑ by default, `w` toggles it off): a branch field
+    (defaults to `task-<task id>`; Enter launches). The agent starts in a git
+    worktree where Herdr's worktree mod keeps them,
     `~/.herdr/worktrees/<repo>/<branch, slashes as dashes>` (so that mod's
     open and remove find it), made from the space's folder (its first
     terminal's folder, else where it was made): an existing branch is checked

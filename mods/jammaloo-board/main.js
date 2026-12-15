@@ -34,7 +34,7 @@ const viewTabs = () => {
 
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.31";
+const BUILD = "0.1.32";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -860,8 +860,8 @@ export default class Board extends View {
       space, agent: null, busy: false, error: null,
       msg: this.input("First message (optional)", "", null, true),
       custom: this.input("Command, e.g. pi --model x", this.board.prefs?.customCommand ?? "", null),
-      worktree: false,
-      branch: this.input("Branch (new or existing)", "", null),
+      worktree: true,
+      branch: this.input("Branch (new or existing)", `task-${slug(task.id)}`, null),
     };
     this.launch.branch.on("submit", (_e, cx) => this.commit(cx));
     this.launch.msg.set_auto_grow(2, 6);
