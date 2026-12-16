@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.35` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.36` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -511,6 +511,11 @@ reload again.
   The Jira ticket also shows agents on Board tasks linked in their notes,
   or agents whose own recorded links include the ticket. A live row opens
   its terminal; an ended or away agent stays visible but isn't clickable.
+- On the Jira tab, drag a ticket by its grip onto another status. The original
+  dims and a faded preview follows the pointer. Valid destinations highlight,
+  including empty columns for available workflow steps. A successful drop
+  updates Jira; a rejected drop leaves the ticket where it was. Jira API
+  connections only; CLI and MCP remain read-only.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.

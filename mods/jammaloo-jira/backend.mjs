@@ -8010,6 +8010,11 @@ var messages = {
   REQUEST_FAILED: "The tracker could not be reached. Check its HTTPS endpoint and retry.",
   REQUEST_TIMEOUT: "The tracker read timed out. Retry this connection.",
   REQUEST_CANCELLED: "This tracker read was cancelled.",
+  MOVE_READ_ONLY: "Use a Jira API connection to move issues. CLI and MCP profiles are read-only.",
+  ISSUE_STATUS_CHANGED: "The issue changed in Jira. Refresh the board before moving it.",
+  MOVE_UNAVAILABLE: "Jira offers no unambiguous transition to that status without additional fields.",
+  MOVE_REJECTED: "Jira refused this status change. Check transition permissions and required fields in Jira.",
+  MOVE_UNCONFIRMED: "Jira did not confirm the move. Refresh the board before trying again.",
   RESPONSE_TOO_LARGE: "The tracker response exceeds the bounded page size. Narrow its project or query.",
   INVALID_RESPONSE: "The tracker did not return valid UTF-8 JSON."
 };
@@ -8109,11 +8114,21 @@ function validateJiraConnection(input) {
   }
   return c;
 }
+const jiraId = (value) => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
 function validateTrackerRequest(input, { connectionValidator = validateJiraConnection, source = "jira" } = {}) {
-  const operations = { jira: ["issues", "probe"], github: ["issues", "pulls", "probe"], gitlab: ["issues", "merges", "probe"] };
+  const operations = { jira: ["issues", "probe", "transitions", "transition"], github: ["issues", "pulls", "probe"], gitlab: ["issues", "merges", "probe"] };
   jsonData(input, "INVALID_REQUEST");
-  if (!exact(input, ["v", "operation", "connection", "binding"], ["cursor"]) || input.v !== 1 || !Object.hasOwn(operations, source) || !operations[source].includes(input.operation) || Buffer.byteLength(JSON.stringify(input)) > 65536 || input.cursor !== void 0 && input.cursor !== null && !text(input.cursor, 8192)) fail2("INVALID_REQUEST");
+  const write = source === "jira" && input?.operation === "transition", move = write || source === "jira" && input?.operation === "transitions";
+  if (!exact(input, ["v", "operation", "connection", "binding", ...(move ? ["move"] : [])], move ? [] : source === "jira" && input?.operation === "issues" ? ["cursor", "reconcileIssueId"] : ["cursor"]) || input.v !== 1 || !Object.hasOwn(operations, source) || !operations[source].includes(input.operation) || Buffer.byteLength(JSON.stringify(input)) > 65536 || input.cursor !== void 0 && input.cursor !== null && !text(input.cursor, 8192)) fail2("INVALID_REQUEST");
+  if (move) {
+    const m = input.move;
+    if (!exact(m, ["issueId", "key", "fromStatusId", ...(write ? ["statusName", "statusGroup"] : [])], write ? ["statusId"] : []) ||
+      !jiraId(m.issueId) || !jiraId(m.fromStatusId) || !text(m.key, 200) || !/^[A-Za-z][A-Za-z0-9_]*-[1-9]\d*$/.test(m.key) ||
+      write && (!text(m.statusName, 200) || !TRACKER_GROUPS.includes(m.statusGroup) || m.statusId !== void 0 && !jiraId(m.statusId))) fail2("INVALID_REQUEST");
+  }
   const connection = connectionValidator(input.connection), binding = clone(input.binding);
+  if (move && connection.kind !== "api") fail2("MOVE_READ_ONLY");
+  if (input.reconcileIssueId !== void 0 && (!jiraId(input.reconcileIssueId) || input.cursor || connection.kind !== "api")) fail2("INVALID_REQUEST");
   if (!object2(binding) || !Object.hasOwn(binding, "machine") || !(binding.machine === null || text(binding.machine, 128))) fail2("INVALID_REQUEST");
   try {
     if (canonicalRepoPath(binding.repoRoot) !== binding.repoRoot) fail2("INVALID_REQUEST");
@@ -8423,7 +8438,7 @@ function validateTrackerScope(value) {
 }
 var trackerScopeKey = (scope) => stable(validateTrackerScope(scope));
 function validateIssue(value, { scope } = {}) {
-  if (!exact2(value, ["identity", "key", "title", "url", "body", "statusGroup", "statusName", "repoBinding"], ["priority", "updatedAt"])) fail3("INVALID_ISSUE");
+  if (!exact2(value, ["identity", "key", "title", "url", "body", "statusGroup", "statusName", "repoBinding"], ["priority", "updatedAt", "statusId"]) || value.statusId !== void 0 && !jiraId(value.statusId)) fail3("INVALID_ISSUE");
   const i = value.identity;
   if (!exact2(i, ["kind", "connectionId", "site", "id"]) || !["jira", "github", "gitlab"].includes(i.kind) || !id2(i.connectionId) || !text2(i.id, 200) || !text2(value.key, 200) || !text2(value.title, 512) || !text2(value.statusName, 200) || !TRACKER_GROUPS.includes(value.statusGroup) || typeof value.body !== "string" || utf8Bytes(value.body) > 64e3 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value.body) || value.priority !== void 0 && !text2(value.priority, 128)) fail3("INVALID_ISSUE");
   let binding, site;
@@ -8570,11 +8585,17 @@ function adfPlainText(value, { maxBytes = 48e3 } = {}) {
   }
   return parts2.join("").trim() + (truncated ? "\n[Jira description truncated; open the issue for the full text.]" : "");
 }
+const jiraStatusGroups = { new: "todo", indeterminate: "inProgress", done: "done" };
+function jiraStatus(status) {
+  const category = status?.statusCategory?.key;
+  if (!Object.hasOwn(jiraStatusGroups, category)) fail4("STATUS_MAPPING_REQUIRED");
+  if (!text3(status.name, 200)) fail4("INVALID_RESPONSE");
+  return { statusName: status.name, statusGroup: jiraStatusGroups[category], ...(jiraId(status.id) ? { statusId: status.id } : {}) };
+}
 function normalizeJiraIssue(value, connection, binding, scope) {
-  const f = value?.fields, status = f?.status, groups = { new: "todo", indeterminate: "inProgress", done: "done" }, category = status?.statusCategory?.key, group = Object.hasOwn(groups, category) ? groups[category] : null;
-  if (!group) fail4("STATUS_MAPPING_REQUIRED");
-  if (!object4(value) || !text3(value.id, 200) || !text3(value.key, 200) || !object4(f) || !text3(f.summary, 512) || !text3(status.name, 200)) fail4("INVALID_RESPONSE");
-  const row = { identity: { kind: "jira", connectionId: connection.id, site: connection.site, id: value.id }, key: value.key, title: f.summary, url: connection.site + "/browse/" + value.key, body: adfPlainText(f.description), statusGroup: group, statusName: status.name, repoBinding: binding };
+  const f = value?.fields;
+  if (!object4(value) || !text3(value.id, 200) || !text3(value.key, 200) || !object4(f) || !text3(f.summary, 512)) fail4("INVALID_RESPONSE");
+  const row = { identity: { kind: "jira", connectionId: connection.id, site: connection.site, id: value.id }, key: value.key, title: f.summary, url: connection.site + "/browse/" + value.key, body: adfPlainText(f.description), ...jiraStatus(f.status), repoBinding: binding };
   if (f.priority !== void 0 && f.priority !== null) {
     if (!text3(f.priority.name, 128)) fail4("INVALID_RESPONSE");
     row.priority = f.priority.name;
@@ -8594,11 +8615,12 @@ function context(options = {}) {
   const { request = requestJson, env = process.env, ca, signal, timeoutMs = 18e3, clock = () => Date.now() } = options;
   if (typeof request !== "function" || typeof clock !== "function" || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 25e3) fail4("INVALID_REQUEST");
   const deadline = Date.now() + timeoutMs;
-  return { env, clock, async get(url2, headers) {
+  const send = (url2, headers, extra) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) fail4("REQUEST_TIMEOUT");
-    return request(url2, { allowedOrigin: httpsUrl(url2).origin, headers, timeoutMs: remaining, maxBytes: 4194304, ca, signal });
-  } };
+    return request(url2, { allowedOrigin: httpsUrl(url2).origin, headers, timeoutMs: remaining, maxBytes: 4194304, ca, signal, ...extra });
+  };
+  return { env, clock, get: send, post: (url2, headers, body) => send(url2, headers, { method: "POST", body, metadata: true, maxRedirects: 0 }) };
 }
 function tenantOrigin(value) {
   try {
@@ -8636,6 +8658,36 @@ async function resolveRoute(connection, ctx) {
   if (!object4(info) || tenantOrigin(info.baseUrl) !== c.site) fail4("CANONICAL_SITE_REQUIRED");
   return { connection: c, base, headers, cloudId: cloudId?.toLowerCase() || null };
 }
+const jiraLane = ({ statusGroup, statusName }) => `${statusGroup}:${statusName.trim().toLowerCase()}`;
+async function jiraTransitions(request, options) {
+  const ctx = context(options), route = await resolveRoute(request.connection, ctx), { move } = request;
+  const issueUrl = route.base + "/rest/api/3/issue/" + move.issueId, url2 = issueUrl + "/transitions";
+  const current = await ctx.get(issueUrl + "?fields=status", route.headers);
+  if (current?.id !== move.issueId || current.key !== move.key || current.fields?.status?.id !== move.fromStatusId) fail4("ISSUE_STATUS_CHANGED");
+  const response = await ctx.get(url2 + "?expand=transitions.fields", route.headers);
+  if (!Array.isArray(response?.transitions) || response.transitions.length > 1000) fail4("INVALID_RESPONSE");
+  const destinations = new Map(), source = jiraStatus(current.fields.status);
+  for (const transition of response.transitions) {
+    if (!jiraId(transition?.id) || transition.isAvailable === false || !jiraId(transition.to?.id) || transition.to.id === source.statusId) continue;
+    if (transition.hasScreen && !object4(transition.fields) || Object.values(transition.fields ?? {}).some((field) => field?.required && field.hasDefaultValue !== true)) continue;
+    const status = jiraStatus(transition.to), lane = jiraLane(status);
+    if (lane === jiraLane(source)) continue;
+    // A lane identifies a destination by status, not a transition name. Never guess between two actions.
+    destinations.set(lane, destinations.has(lane) ? null : { id: transition.id, status });
+  }
+  if (request.operation === "transitions") return { destinations: [...destinations.values()].filter(Boolean).map((item) => item.status) };
+  const target = destinations.get(jiraLane(move));
+  if (!target || move.statusId && target.status.statusId !== move.statusId) fail4("MOVE_UNAVAILABLE");
+  try {
+    const reply = await ctx.post(url2, route.headers, { transition: { id: target.id } });
+    if (reply?.status !== 204) fail4("MOVE_UNCONFIRMED");
+  } catch (e) {
+    if (e.code === "RATE_LIMITED" || e.code === "AUTH_REQUIRED") throw e;
+    if (e.status >= 400 && e.status < 500) fail4("MOVE_REJECTED");
+    fail4("MOVE_UNCONFIRMED");
+  }
+  return { destination: target.status };
+}
 async function probeJiraApi(input, options = {}) {
   const request = validateTrackerRequest(input);
   if (request.operation !== "probe") fail4("INVALID_REQUEST");
@@ -8651,7 +8703,7 @@ function decodeCursor(value, scope, now) {
   } catch {
     fail4("INVALID_SCOPE");
   }
-  if (!object4(c) || Object.keys(c).sort().join(",") !== "count,issuedAt,route,scope,seen,token,v" || c.v !== 1 || c.scope !== digest(trackerScopeKey(scope)) || !text3(c.token, 4096) || !text3(c.route, 64) || !Number.isInteger(c.count) || c.count < 0 || c.count >= 1e3 || !Number.isFinite(c.issuedAt) || c.issuedAt > now + 5e3 || now - c.issuedAt >= MAX_AGE || !Array.isArray(c.seen) || c.seen.length > 100 || c.seen.some((s) => !/^[-\w]{43}$/.test(s)) || new Set(c.seen).size !== c.seen.length || c.seen.includes(digest(c.token))) fail4("INVALID_SCOPE");
+  if (!exact(c, ["count", "issuedAt", "route", "scope", "seen", "token", "v"], ["reconcileIssueId"]) || c.reconcileIssueId !== void 0 && !jiraId(c.reconcileIssueId) || c.v !== 1 || c.scope !== digest(trackerScopeKey(scope)) || !text3(c.token, 4096) || !text3(c.route, 64) || !Number.isInteger(c.count) || c.count < 0 || c.count >= 1e3 || !Number.isFinite(c.issuedAt) || c.issuedAt > now + 5e3 || now - c.issuedAt >= MAX_AGE || !Array.isArray(c.seen) || c.seen.length > 100 || c.seen.some((s) => !/^[-\w]{43}$/.test(s)) || new Set(c.seen).size !== c.seen.length || c.seen.includes(digest(c.token))) fail4("INVALID_SCOPE");
   return c;
 }
 function encodeCursor(value) {
@@ -8667,7 +8719,7 @@ async function fetchJiraIssues(input, options = {}) {
   const route = await resolveRoute(request.connection, ctx), routeHash = digest(route.base);
   if (previous && previous.route !== routeHash) fail4("INVALID_SCOPE");
   let token = previous?.token, count = previous?.count || 0, bytes = 0, truncated = false, cursor, error2, complete = false;
-  const seen = new Set(previous?.seen || []), ids = /* @__PURE__ */ new Set(), data = [];
+  const seen = new Set(previous?.seen || []), ids = /* @__PURE__ */ new Set(), data = [], reconcileIssueId = previous?.reconcileIssueId ?? request.reconcileIssueId;
   for (let page = 0; page < maxPages; page++) {
     if (token) {
       const hash4 = digest(token);
@@ -8678,6 +8730,7 @@ async function fetchJiraIssues(input, options = {}) {
     url2.searchParams.set("jql", jiraQuery(request.binding));
     url2.searchParams.set("maxResults", "50");
     url2.searchParams.set("fields", "summary,description,status,priority,updated,project");
+    if (reconcileIssueId) url2.searchParams.set("reconcileIssues", reconcileIssueId);
     if (token) url2.searchParams.set("nextPageToken", token);
     const response = await ctx.get(url2.href, route.headers);
     if (!object4(response) || !Array.isArray(response.issues) || response.issues.length > 50 || response.isLast !== void 0 && typeof response.isLast !== "boolean" || response.nextPageToken !== void 0 && response.nextPageToken !== null && !text3(response.nextPageToken, 4096) || response.warnings !== void 0 && !Array.isArray(response.warnings)) fail4("INVALID_RESPONSE");
@@ -8723,7 +8776,7 @@ async function fetchJiraIssues(input, options = {}) {
     token = next;
     if (page === maxPages - 1) {
       truncated = true;
-      cursor = encodeCursor({ v: 1, scope: digest(trackerScopeKey(scope)), route: routeHash, token, count, seen: [...seen], issuedAt: previous?.issuedAt ?? startedAt });
+      cursor = encodeCursor({ v: 1, scope: digest(trackerScopeKey(scope)), route: routeHash, token, count, seen: [...seen], issuedAt: previous?.issuedAt ?? startedAt, reconcileIssueId });
       if (!cursor) error2 = incomplete();
     }
   }
@@ -21153,6 +21206,10 @@ async function dispatchJira(input, options = {}) {
     const clock = options.clock || adapter.options?.clock || (() => Date.now());
     if (typeof clock !== "function") fail7("INVALID_REQUEST");
     const adapterOptions = { ...adapter.options || {}, clock, ...options.env ? { env: options.env } : {} };
+    if (request.operation === "transitions" || request.operation === "transition") {
+      if (request.connection.site !== input.connection.site) fail7("CANONICAL_SITE_REQUIRED");
+      return { v: 1, ok: true, operation: request.operation, ...await jiraTransitions(request, adapterOptions) };
+    }
     if (request.operation === "probe") {
       if (input.cursor !== void 0 && input.cursor !== null) fail7("INVALID_REQUEST");
       const probe = await adapter.probe(request, adapterOptions);

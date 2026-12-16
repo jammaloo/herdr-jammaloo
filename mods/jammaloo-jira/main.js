@@ -341,8 +341,9 @@ function allTrackerBindings(config, source = "jira") {
   }
   return result;
 }
+const jiraId = (value) => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
 function validateIssue(value, { scope } = {}) {
-  if (!exact(value, ["identity", "key", "title", "url", "body", "statusGroup", "statusName", "repoBinding"], ["priority", "updatedAt"])) fail2("INVALID_ISSUE");
+  if (!exact(value, ["identity", "key", "title", "url", "body", "statusGroup", "statusName", "repoBinding"], ["priority", "updatedAt", "statusId"]) || value.statusId !== void 0 && !jiraId(value.statusId)) fail2("INVALID_ISSUE");
   const i = value.identity;
   if (!exact(i, ["kind", "connectionId", "site", "id"]) || !["jira", "github", "gitlab"].includes(i.kind) || !id(i.connectionId) || !text(i.id, 200) || !text(value.key, 200) || !text(value.title, 512) || !text(value.statusName, 200) || !TRACKER_GROUPS.includes(value.statusGroup) || typeof value.body !== "string" || utf8Bytes(value.body) > 64e3 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value.body) || value.priority !== void 0 && !text(value.priority, 128)) fail2("INVALID_ISSUE");
   let binding, site;
@@ -2107,6 +2108,8 @@ import { v_flex as v_flex3, h_flex as h_flex3 } from "gpui-base";
 var groups = [{ key: "todo", title: "To do", color: "dim" }, { key: "inProgress", title: "In progress", color: "working" }, { key: "done", title: "Done", color: "done" }];
 var copy3 = (value) => JSON.parse(JSON.stringify(value));
 var issueCardId = (board, issue) => board + "-issue-" + issueIdentityKey(issue);
+const jiraLane = ({ statusGroup, statusName }) => `${statusGroup}:${statusName.trim().toLowerCase()}`;
+const DRAG_PREVIEW_HEIGHT = 64;
 var fail9 = () => {
   throw Object.assign(Error("Choose an available issue filter."), { code: "INVALID_FILTER" });
 };
@@ -2128,6 +2131,40 @@ var IssueBoardState = class {
   }
   filters() {
     return { query: this.query, status: this.status };
+  }
+  pressIssue(issue, e) {
+    this.drag = { issue, key: issueIdentityKey(issue), start: e.position, targets: null, active: false };
+  }
+  moveDrag(e, cx, loadTargets) {
+    const drag = this.drag;
+    if (!drag) return;
+    if (e.pressed_button !== "left") return this.finishDrag(null, cx);
+    const starting = !drag.active;
+    if (starting && Math.abs(e.position.x - drag.start.x) + Math.abs(e.position.y - drag.start.y) <= 4) return;
+    const zoom = drag.zoom ??= Number(herdr.settings().zoom) || 1;
+    const x = e.local_position.x / zoom, y = e.local_position.y / zoom;
+    const w = e.bounds.width / zoom, h = e.bounds.height / zoom, width = Math.min(280, w), gap = 12;
+    drag.preview = {
+      width,
+      left: Math.max(0, Math.min(x + gap, w - width)),
+      top: Math.max(0, y + gap + DRAG_PREVIEW_HEIGHT <= h ? y + gap : y - gap - DRAG_PREVIEW_HEIGHT),
+    };
+    if (starting) {
+      drag.active = true;
+      loadTargets(drag, cx);
+    }
+    cx.notify();
+  }
+  finishDrag(destination, cx, move) {
+    const drag = this.drag;
+    this.drag = null;
+    if (!drag?.active) return;
+    this.dragEnd = Date.now();
+    cx.notify();
+    if (destination && jiraLane(drag.issue) !== jiraLane(destination) && !drag.failed) move(drag, destination, cx);
+  }
+  wasDrag() {
+    return this.drag?.active || Date.now() - (this.dragEnd ?? 0) < 300;
   }
   selectStatus(value, cx) {
     if (!["all", ...TRACKER_GROUPS].includes(value)) fail9();
@@ -2211,8 +2248,15 @@ function card(props2, issue, choices, narrow) {
   const context = [issue.statusName, issue.identity.connectionId, issue.identity.site, issue.repoBinding.repoRoot, issue.repoBinding.machine || "This Mac"].join(" · ");
   const caption = all ? props2.bindingLabel?.(issue.repoBinding) || repoCaption(issue) : issue.statusName;
   const agents = linkValid && props2.agentsForIssue?.(issue.url);
+  const state = props2.state, key = issueIdentityKey(issue), moving = props2.moving === key;
+  const draggable = linkValid && !props2.moving && props2.canMove?.(issue);
   return v_flex3().id(id2).w_full().min_w(0).max_w(narrow ? 460 : 360).p(10).gap(7).rounded(6).bg(t.chrome).border(1).border_color(t.border).opacity(linkValid ? 1 : 0.6).tooltip(context)
-    .child(h_flex3().gap(8).items_center().child(issueLink(id2 + "-key", issue.key, issue, onOpenIssue, onInvalid, { linkValid })).child(div3().flex_1())
+    .when(draggable, (el) => el.on_mouse_down("left", (e) => state.pressIssue(issue, e)))
+    .when(moving, (el) => el.border_color(t.accent).opacity(0.65))
+    .when(state?.drag?.active && state.drag.key === key, (el) => el.opacity(0.4))
+    .child(h_flex3().gap(8).items_center()
+      .when(draggable, (el) => el.child(div3().id(id2 + "-move").flex_none().cursor_pointer().text_color(t.dim).tooltip("Drag to change Jira status").child("⠿")))
+      .child(issueLink(id2 + "-key", issue.key, issue, onOpenIssue, onInvalid, { linkValid })).child(div3().flex_1())
       .when(Boolean(issue.priority), (el) => el.child(div3().max_w(90).truncate().text_size(10).text_color(t.muted).tooltip(issue.priority).child(issue.priority))))
     .child(issueLink(id2 + "-title", issue.title, issue, onOpenIssue, onInvalid, { title: true, linkValid }))
     .child(h_flex3().gap(5).items_center()
@@ -2222,6 +2266,17 @@ function card(props2, issue, choices, narrow) {
         .child(iconButton(mod, id2 + "-options", "more", reason || (choices.overflow.length ? "Choose another agent or launch options" : "Launch options"), capturedAction(issue, (captured, cx) => onOptions(captured, cx), onInvalid), { disabled: !optionsEnabled, size: 25 }))))
     .when(Boolean(agents?.length), (el) => el.child(v_flex3().gap(3).border_t(1).border_color(t.border).pt(6)
       .children(agents.map((agent) => issueAgentRow(mod, id2, agent, t, props2.onOpenAgent)))));
+}
+function dragPreview(drag, t) {
+  const { left, top, width } = drag.preview, { key, title, priority } = drag.issue;
+  // No controls or pointer handlers: the lane beneath the cursor still receives the drop.
+  return v_flex3().absolute().left(left).top(top).w(width).h(DRAG_PREVIEW_HEIGHT).overflow_hidden()
+    .p(7).gap(3).rounded(6).bg(t.chrome).border(1).border_color(t.accent).opacity(0.82)
+    .child(h_flex3().gap(8).items_center()
+      .child(div3().text_size(10).text_color(t.accent).truncate().child(key))
+      .child(div3().flex_1())
+      .when(Boolean(priority), (el) => el.child(div3().max_w(90).truncate().text_size(10).text_color(t.muted).child(priority))))
+    .child(div3().h(32).line_height("16px").overflow_hidden().text_size(12).text_color(t.foreground).child(title));
 }
 function statusFilter(id2, title, count, active, action, { disabled = false } = {}) {
   const t = colors();
@@ -2233,53 +2288,76 @@ function age(value, now2) {
   const minutes = Math.max(0, Math.floor((now2 - value) / 6e4));
   return minutes === 0 ? "just now" : minutes < 60 ? minutes + "m ago" : Math.floor(minutes / 60) + "h ago";
 }
-function statusLanes(visible, filtered) {
-  const lanes = [], byStatus = new Map();
-  for (const group of visible) {
-    for (const issue of filtered[group.key]) {
-      const name = issue.statusName.trim(), key = name.toLowerCase();
-      let lane = byStatus.get(key);
-      if (!lane) {
-        lane = { id: lanes.length, title: name, color: group.color, rows: [] };
-        byStatus.set(key, lane);
-        lanes.push(lane);
-      }
-      lane.rows.push(issue);
+function statusLanes(visible, filtered, targets) {
+  const lanes = new Map();
+  const laneFor = (status, color) => {
+    const id = jiraLane(status);
+    let lane = lanes.get(id);
+    if (!lane) {
+      lane = { id, statusName: status.statusName.trim(), statusGroup: status.statusGroup, color, rows: [] };
+      lanes.set(id, lane);
     }
+    return lane;
+  };
+  for (const group of visible) {
+    for (const issue of filtered[group.key]) laneFor(issue, group.color).rows.push(issue);
   }
-  return lanes;
+  // Preserve the order of existing columns during a drag; append empty workflow destinations.
+  for (const status of targets ?? []) laneFor(status, groups.find((group) => group.key === status.statusGroup).color);
+  return [...lanes.values()];
 }
 
 function renderIssueBoard(options, cx) {
   const props2 = { id: "issue-board", ...options }, t = colors(), { id: id2, mod, state, view } = props2, data = view.data || [], narrow = (props2.width ?? state.width) < 768;
-  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+  const drag = state.drag?.active ? state.drag : null;
+  const guard = (action) => action && ((...args) => { if (!state.wasDrag()) return action(...args); });
+  for (const key of ["onOpenIssue", "onLaunch", "onOptions", "onOpenAgent"]) props2[key] = guard(props2[key]);
+  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered, drag?.targets), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
   const unavailable = !data.length && ["error", "setup", "unbound"].includes(view.state), loading = !data.length && view.state === "loading", unknown = unavailable || loading;
   const choices = /* @__PURE__ */ new Map();
   for (const issue of data) {
     const key3 = JSON.stringify(issue.repoBinding.machine);
     if (!choices.has(key3)) choices.set(key3, toolChoices(props2.toolsForMachine?.(issue.repoBinding.machine) || [], props2.preferences || {}));
   }
-  const control = (name2, callback) => iconButton(mod, id2 + "-" + name2, name2, name2 === "refresh" ? "Refresh issues" : "Integration settings", (_e, eventCx) => callback?.(void 0, eventCx), { disabled: typeof callback !== "function" || name2 === "refresh" && Boolean(view.loading) });
+  const control = (name2, callback) => iconButton(mod, id2 + "-" + name2, name2, name2 === "refresh" ? "Refresh issues" : "Integration settings", (_e, eventCx) => { if (!state.wasDrag()) callback?.(void 0, eventCx); }, { disabled: typeof callback !== "function" || name2 === "refresh" && Boolean(view.loading) });
   const scope = h_flex3().gap(3).items_center().child(statusFilter(id2 + "-scope-this", "This space", "", !view.all, (_e, eventCx) => {
     eventCx.stop_propagation();
-    props2.onScopeChange?.(false, eventCx);
+    if (!state.wasDrag()) props2.onScopeChange?.(false, eventCx);
   }, { disabled: typeof props2.onScopeChange !== "function" })).child(statusFilter(id2 + "-scope-all", "All spaces", "", Boolean(view.all), (_e, eventCx) => {
     eventCx.stop_propagation();
-    props2.onScopeChange?.(true, eventCx);
+    if (!state.wasDrag()) props2.onScopeChange?.(true, eventCx);
   }, { disabled: typeof props2.onScopeChange !== "function" }));
   const search = searchInput(mod, id2 + "-search", state.search).flex_1().min_w(0), actions = h_flex3().gap(3).items_center().child(control("refresh", props2.onRefresh)).child(control("settings", props2.onSetup));
   const toolbar = narrow ? v_flex3().gap(8).child(h_flex3().items_center().child(scope).child(div3().flex_1()).child(actions)).child(search) : h_flex3().gap(10).items_center().child(scope).child(search).child(actions);
   const filterButtons = [statusFilter(id2 + "-filter-all", "All", unknown ? "?" : Object.values(searched).reduce((n, rows) => n + rows.length, 0), state.status === "all", (_e, eventCx) => {
     eventCx.stop_propagation();
-    state.selectStatus("all", eventCx);
+    if (!state.wasDrag()) state.selectStatus("all", eventCx);
   }), ...groups.map((group) => statusFilter(id2 + "-filter-" + group.key, group.title, unknown ? "?" : searched[group.key].length, state.status === group.key, (_e, eventCx) => {
     eventCx.stop_propagation();
-    state.selectStatus(group.key, eventCx);
+    if (!state.wasDrag()) state.selectStatus(group.key, eventCx);
   }))];
   const filters = (props2.width ?? state.width) < 360 ? v_flex3().id(id2 + "-filters-wrapped").gap(3).child(h_flex3().gap(3).items_center().children(filterButtons.slice(0, 2))).child(h_flex3().gap(3).items_center().children(filterButtons.slice(2))) : h_flex3().gap(3).items_center().children(filterButtons).child(div3().flex_1());
+  const targetIds = new Set(drag?.targets?.map(jiraLane));
   const column = (lane) => {
-    const rows = lane.rows, content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0).children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow))).when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + lane.id).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : "No " + lane.title.toLowerCase() + " issues")));
-    return v_flex3().id(id2 + "-column-" + lane.id).min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9).when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0)).child(h_flex3().gap(6).px(2).h(22).items_center().child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim)).child(div3().text_size(11).font_semibold().text_color(t.muted).child(lane.title)).child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 }))).child(narrow ? content : content.flex_1().min_h(0).overflow_y_scrollbar());
+    const allowed = targetIds.has(lane.id), hovered = state.hoverLane === lane.id;
+    const rows = lane.rows, content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0)
+      .children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
+      .when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + lane.id).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child("Drop to move to " + lane.statusName)));
+    return v_flex3().id(id2 + "-column-" + lane.id).min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9)
+      .rounded(6).border(1).border_color(allowed ? t.accent : "#00000000").when(allowed && hovered, (el) => el.bg(t.selected))
+      .on_hover((inside, eventCx) => {
+        if (inside) state.hoverLane = lane.id;
+        else if (state.hoverLane === lane.id) state.hoverLane = null;
+        if (state.drag?.active) eventCx.notify();
+      })
+      .on_mouse_up("left", (_e, eventCx) => {
+        if (!state.drag?.active) return;
+        eventCx.stop_propagation();
+        state.finishDrag(lane, eventCx, props2.onMove);
+      })
+      .when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0))
+      .child(h_flex3().gap(6).px(2).h(22).items_center().child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim)).child(div3().text_size(11).font_semibold().text_color(t.muted).child(lane.statusName)).child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 })))
+      .child(narrow ? content : content.flex_1().min_h(0).overflow_y_scrollbar());
   };
   const body = !lanes.length
     ? v_flex3().id(id2 + "-empty-board").flex_1().min_h(0).items_center().justify_center().text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : state.status === "all" ? "No issues" : "No " + visible[0].title.toLowerCase() + " issues")
@@ -2296,12 +2374,21 @@ function renderIssueBoard(options, cx) {
     eventCx.stop_propagation();
     props2.onSetup(void 0, eventCx);
   }))) : null;
-  return v_flex3().id(id2).size_full().min_w(0).min_h(0).p(narrow ? 10 : 14).gap(10).bg(t.surface).text_size(12).on_size_change((size, eventCx) => {
-    if (state.width !== size.width) {
-      state.width = size.width;
-      eventCx.notify();
-    }
-  }).child(toolbar).child(filters).when(Boolean(errorBanner), (el) => el.child(errorBanner)).when(Boolean(setupBanner), (el) => el.child(setupBanner)).child(body).child(footer);
+  const moveHint = props2.moving ? "Updating Jira status…" : drag && !drag.failed
+    ? drag.targets === null ? "Checking Jira workflow…" : drag.targets.length ? "Drop onto a highlighted status." : "No available moves without additional fields."
+    : null;
+  return v_flex3().id(id2).size_full().min_w(0).min_h(0).relative().p(narrow ? 10 : 14).gap(10).bg(t.surface).text_size(12)
+    .on_window_mouse_move((e, eventCx) => state.moveDrag(e, eventCx, props2.onDrag))
+    .on_mouse_up("left", (_e, eventCx) => state.finishDrag(null, eventCx))
+    .on_hover((inside, eventCx) => { if (!inside) state.finishDrag(null, eventCx); })
+    .on_size_change((size, eventCx) => {
+      if (state.width !== size.width) {
+        state.width = size.width;
+        eventCx.notify();
+      }
+    }).child(toolbar).child(filters).when(Boolean(errorBanner), (el) => el.child(errorBanner)).when(Boolean(setupBanner), (el) => el.child(setupBanner))
+    .child(body).when(Boolean(moveHint), (el) => el.child(label(moveHint, { muted: true, size: 11 }))).child(footer)
+    .when(Boolean(drag), (el) => el.child(dragPreview(drag, t)));
 }
 
 // src/mods/mission-control-jira/data.js
@@ -2310,6 +2397,15 @@ var object4 = (value) => value !== null && typeof value === "object" && !Array.i
 var exact2 = (v, required, optional = []) => object4(v) && required.every((k) => Object.hasOwn(v, k)) && Object.keys(v).every((k) => required.includes(k) || optional.includes(k));
 var text7 = (v, max = 512) => typeof v === "string" && v.trim().length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 var messages2 = { INVALID_REQUEST: "Check the Jira connection and repository fields.", INVALID_CONNECTION: "Check the selected Jira adapter and credential environment references.", INVALID_SCOPE: "Reload this repository and its selected Jira profile.", INVALID_RESPONSE: "Jira returned an invalid or mismatched helper response.", INVALID_CONFIG: "Mission Control settings could not be read. The original file was preserved.", AUTH_REQUIRED: "The selected Jira credentials are unavailable or expired. Check its environment references.", PERMISSION_DENIED: "The selected account cannot read this Jira project.", NOT_FOUND: "The selected Jira resource was not found.", RATE_LIMITED: "Jira reached its read limit. Retry after the reported delay.", CANONICAL_SITE_REQUIRED: "Use the canonical Jira API base URL from serverInfo.baseUrl, rather than its custom display URL.", CLI_UNAVAILABLE: "The configured Jira CLI is not installed locally. Choose an installed executable or JSON bridge.", MCP_UNAVAILABLE: "The selected MCP server is unavailable. Check its endpoint or local program.", MCP_TOOL_UNAVAILABLE: "The selected MCP search tool is missing or its schema changed. Check the tool mapping.", MCP_TOOL_NOT_READ_ONLY: "Select a search tool that the MCP server declares read-only.", STATUS_MAPPING_REQUIRED: "Configure an unambiguous To do, In progress and Done mapping.", UNSUPPORTED_INTEGRATION_HOST: "CLI and stdio MCP integrations run locally. Use a local bridge or HTTPS MCP endpoint for a server.", UNTRUSTED_ORIGIN: "The selected integration tried to leave its configured HTTPS origin.", REQUEST_TIMEOUT: "The Jira read timed out. Retry this connection.", REQUEST_CANCELLED: "This Jira operation was cancelled.", RESPONSE_TOO_LARGE: "The Jira result exceeds its bounded size. Narrow the project or query.", ADAPTER_FAILED: "The selected Jira program or search tool failed. Check its read-only JSON mapping.", HELPER_UNAVAILABLE: "The local Jira helper could not run. Check that Node.js 22 or later is installed.", CONNECTION_CONFLICT: "This profile is already used. Choose a new profile ID to change its connection.", INCOMPLETE_RESULTS: "Jira could not confirm a complete result set. Narrow the project or query.", REQUEST_FAILED: "Jira could not be reached. Check the selected connection and retry." };
+Object.assign(messages2, {
+  MOVE_READ_ONLY: "Use a Jira API connection to move issues. CLI and MCP profiles are read-only.",
+  ISSUE_STATUS_CHANGED: "The issue changed in Jira. Refresh the board before moving it.",
+  MOVE_UNAVAILABLE: "Jira offers no unambiguous transition to that status without additional fields.",
+  MOVE_REJECTED: "Jira refused this status change. Check transition permissions and required fields in Jira.",
+  MOVE_UNCONFIRMED: "Jira did not confirm the move. Refresh the board before trying again.",
+});
+const validDestination = (status) => exact2(status, ["statusId", "statusName", "statusGroup"])
+  && jiraId(status.statusId) && text7(status.statusName, 200) && TRACKER_GROUPS.includes(status.statusGroup);
 var JiraDataError = class extends Error {
   constructor(code, details = {}) {
     const safe = Object.hasOwn(messages2, code) ? code : "REQUEST_FAILED";
@@ -2544,6 +2640,14 @@ var JiraDataBridge = class {
         fail10("INVALID_RESPONSE");
       }
     }
+    if (input.operation === "transitions") {
+      if (!exact2(response, ["v", "ok", "operation", "destinations"]) || !Array.isArray(response.destinations) || !response.destinations.every(validDestination)) fail10("INVALID_RESPONSE");
+      return response.destinations;
+    }
+    if (input.operation === "transition") {
+      if (!exact2(response, ["v", "ok", "operation", "destination"]) || !validDestination(response.destination) || jiraLane(response.destination) !== jiraLane(input.move) || input.move.statusId && response.destination.statusId !== input.move.statusId) fail10("MOVE_UNCONFIRMED");
+      return response.destination;
+    }
     if (!exact2(response, ["v", "ok", "operation", "connection", "probe"]) || !exact2(response.probe, ["site", "route"], ["cloudId", "tool"])) fail10("INVALID_RESPONSE");
     try {
       validateConfig({ v: 1, connections: { [response.connection.id]: response.connection } });
@@ -2554,6 +2658,35 @@ var JiraDataBridge = class {
     const route = input.connection.kind === "api" ? ["tenant", "gateway"] : input.connection.kind === "cli" ? ["local-cli"] : [input.connection.kind];
     if (!route.includes(response.probe.route) || response.probe.cloudId !== void 0 && response.probe.cloudId !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(response.probe.cloudId) || response.probe.tool !== void 0 && response.probe.tool !== input.connection.search?.tool) fail10("INVALID_RESPONSE");
     return copy4(response.probe);
+  }
+  moveSelection(issue) {
+    const key = bindingKey(issue.repoBinding.machine, issue.repoBinding.repoRoot);
+    const selection = this.visible.includes(key) && this.entries.get(key)?.selection;
+    return selection?.connection.kind === "api" && jiraId(issue.identity.id) && jiraId(issue.statusId) &&
+      issue.identity.connectionId === selection.scope.connectionId && issue.identity.site === selection.scope.site ? selection : null;
+  }
+  async transition(issue, target) {
+    const selection = this.moveSelection(issue);
+    if (!selection) fail10("MOVE_READ_ONLY");
+    const entry = this.entries.get(bindingKey(issue.repoBinding.machine, issue.repoBinding.repoRoot));
+    const current = entry.cache.snapshot?.data.find((row) => issueIdentityKey(row) === issueIdentityKey(issue));
+    if (!current || current.statusId !== issue.statusId) fail10("ISSUE_STATUS_CHANGED");
+    const { connection, binding } = selection, { id: issueId, site } = issue.identity;
+    const move = { issueId, key: issue.key, fromStatusId: issue.statusId };
+    if (!target) return this.request({ v: 1, operation: "transitions", connection, binding, move });
+    const destination = await this.request({ v: 1, operation: "transition", connection, binding, move: { ...move, statusName: target.statusName, statusGroup: target.statusGroup, statusId: target.statusId } });
+    const changed = [];
+    for (const key of this.visible) {
+      const other = this.entries.get(key), snapshot = other.cache.snapshot;
+      if (other.selection.connection.kind !== "api" || other.selection.scope.site !== site || !snapshot?.data.some((row) => row.identity.id === issueId)) continue;
+      // Prevent a read that began before Jira confirmed the move from undoing the new status.
+      other.cache.abandon();
+      other.pending = null;
+      other.cache.snapshot = { ...snapshot, data: snapshot.data.map((row) => row.identity.id === issueId ? { ...row, ...destination } : row) };
+      changed.push(other);
+    }
+    this.publish();
+    await Promise.all(changed.map((other) => this.refreshEntry(other, { force: true, reconcileIssueId: issueId })));
   }
   // An abandoned holder can never release, so its slot expires instead.
   activeSlots() {
@@ -2609,7 +2742,7 @@ var JiraDataBridge = class {
   recoverAbandoned() {
     return Promise.all(this.visible.filter((key3) => this.entries.has(key3) && this.abandonedLoad(this.entries.get(key3))).map((key3) => this.refreshEntry(this.entries.get(key3), { force: true })));
   }
-  refreshEntry(entry, { force = false, loadMore = false } = {}) {
+  refreshEntry(entry, { force = false, loadMore = false, reconcileIssueId } = {}) {
     if (this.abandonedLoad(entry)) {
       entry.pending = null;
       entry.cache.abandon();
@@ -2623,7 +2756,7 @@ var JiraDataBridge = class {
     const cursor = loadMore ? previous.cursor : void 0;
     const run = async () => {
       try {
-        const chunk = await this.query(selection2.scope, cursor, () => !this.closed && entry.cache.current(ticket), () => this.request({ v: 1, operation: "issues", connection: selection2.connection, binding: selection2.binding, ...cursor ? { cursor } : {} }));
+        const chunk = await this.query(selection2.scope, reconcileIssueId ? "reconcile:" + reconcileIssueId : cursor, () => !this.closed && entry.cache.current(ticket), () => this.request({ v: 1, operation: "issues", connection: selection2.connection, binding: selection2.binding, ...cursor ? { cursor } : {}, ...reconcileIssueId ? { reconcileIssueId } : {} }));
         if (!this.closed && entry.cache.current(ticket)) entry.cache.accept(ticket, loadMore ? mergePages(previous, chunk, selection2.scope, this.clock()) : chunk);
       } catch (error2) {
         if (!this.closed && entry.cache.current(ticket)) {
@@ -2873,7 +3006,8 @@ var MissionControlJira = class extends View {
     return { spaces: copy5(spaces2), space: space ? copy5(space) : null, panes: panes2 };
   }
   saveUI() {
-    if (this.board) herdr.setShared(STATE, { v: 1, all: this.all, ...this.board.filters() });
+    this.board.drag = null;
+    herdr.setShared(STATE, { v: 1, all: this.all, ...this.board.filters() });
   }
   setScope(all, cx) {
     if (this.all === all) return;
@@ -2920,6 +3054,7 @@ var MissionControlJira = class extends View {
     const epoch = ++this.contextEpoch;
     const isCurrent = () => !this.closed && epoch === this.contextEpoch && this.panelEnabled();
     if (changed) {
+      this.board.drag = null;
       this.resolved = null;
       this.data.clearSelection();
     }
@@ -2952,6 +3087,37 @@ var MissionControlJira = class extends View {
       this.config = this.data.config;
       for (const machine3 of new Set(this.data.view().bindings.map((b) => b.binding.machine))) this.discover(machine3, eventCx);
       await this.data.refresh({ force });
+    });
+  }
+  loadMoveTargets(drag, cx) {
+    this.error = null;
+    this.spawn(cx, async () => {
+      try {
+        const targets = await this.data.transition(drag.issue);
+        if (this.board.drag === drag) drag.targets = targets;
+      } catch (error2) {
+        if (this.board.drag !== drag) return;
+        drag.failed = true;
+        this.error = safeError(error2).message;
+      }
+    });
+  }
+  moveIssue(drag, target, cx) {
+    if (this.movingIssue) return;
+    const destination = drag.targets?.find((status) => jiraLane(status) === jiraLane(target));
+    if (drag.targets && !destination) {
+      this.error = messages2.MOVE_UNAVAILABLE;
+      cx.notify();
+      return;
+    }
+    this.error = null;
+    this.movingIssue = drag.key;
+    this.spawn(cx, async () => {
+      try {
+        await this.data.transition(drag.issue, destination ?? target);
+      } finally {
+        this.movingIssue = null;
+      }
     });
   }
   launchReason(issue) {
@@ -3234,6 +3400,9 @@ var MissionControlJira = class extends View {
       ? agentsForIssues(this.issueAgents, { agents: herdr.agents(), terminals: herdr.terminals(), spaces: herdr.spaces(), machines: herdr.machines() })
       : undefined;
     return root.child(renderIssueBoard({ id: "jira-board", mod: MOD, state: this.board, view, agentsForIssue,
+      moving: this.movingIssue, canMove: (issue) => this.data.moveSelection(issue),
+      onDrag: (drag, eventCx) => this.loadMoveTargets(drag, eventCx),
+      onMove: (drag, target, eventCx) => this.moveIssue(drag, target, eventCx),
       onOpenAgent: (pane) => {
         if (this.props.jammalooView) herdr.run("layout.select", { stack: "jammaloo-view", child: "main" });
         herdr.run("pane.focus", { pane });

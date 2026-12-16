@@ -26,7 +26,7 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.35`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.36`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -55,6 +55,12 @@ doesn't duplicate the card or move it back if you already moved it.
 Jira tickets show their linked Board agents underneath, with their status
 and location. Click a running agent to open its terminal. To link a Board
 task manually, paste the Jira issue URL into its notes.
+
+Drag a ticket by its grip onto a highlighted column to change its status
+in Jira. A faded ticket preview follows the pointer, and available statuses
+with no tickets appear while you drag. This requires a Jira API connection
+with transition permission. CLI and MCP connections are read-only. If a move
+requires extra fields, open the issue in Jira.
 
 Upgrading from `0.1.21`? Close the old board before installing. Move the
 folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
@@ -85,8 +91,9 @@ plus its last 50 versions in `backups/`). Its only network use: if GitHub's
 `gh` is installed and logged in, it asks GitHub (as you) every few minutes
 whether the board's github.com PRs are open, draft, merged or closed.
 The optional Jira mod reads Jira Cloud as your configured account and shares
-Mission Control's local profile and launch storage in `mission-control/`. It
-doesn't update Jira issues. It calls the local Herdr launcher and, if selected,
+Mission Control's local profile and launch storage in `mission-control/`.
+It updates issue status only when you drop a ticket onto another status
+using an API connection. It calls the local Herdr launcher and, if selected,
 uses `git` and the configured setup scripts to create a worktree.
 
 Undo (`u`) and redo (`U`) cover the board window's own changes since it opened. For
