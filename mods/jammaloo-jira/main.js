@@ -4,6 +4,7 @@ import { v_flex as v_flex4, h_flex as h_flex4, InputState as InputState3, Input 
 import * as herdr from "herdr";
 // Vendored from CiprianSpiridon/herdr-mission-control at 594284673251bf085d2395b301868147de6e7ca3.
 import { handoffLaunch } from "./handoff.js";
+import { agentsForIssues, indexIssueAgents } from "./issue-agents.js";
 
 // src/shared/config.js
 var CONFIG_VERSION = 1;
@@ -2186,12 +2187,41 @@ function repoCaption(issue) {
   const b = issue.repoBinding, leaf = b.repoRoot.split("/").filter(Boolean).at(-1) || b.repoRoot;
   return leaf + (b.machine ? " · " + b.machine : "");
 }
+const agentStatusLabel = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle", away: "Away", ended: "Ended" };
+function issueAgentRow(mod, id2, agent, t, onOpenAgent) {
+  const status = agentStatusLabel[agent.status] ?? agent.status;
+  const where = [agent.space, agent.machine].filter(Boolean).join(" · ");
+  const live = Boolean(agent.pane);
+  return h_flex3().id(id2 + "-agent-" + agent.address).min_w(0).gap(6).p(5).rounded(4).bg(t.surface).items_center()
+    .when(live, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).role("button").accessibility_label("Open " + agent.name)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        onOpenAgent(agent.pane);
+      }))
+    .child(toolIcon(mod, agent.program, 14))
+    .child(v_flex3().flex_1().min_w(0)
+      .child(div3().truncate().text_size(11).text_color(live ? t.foreground : t.muted).tooltip(agent.name).child(agent.name))
+      .when(Boolean(where), (el) => el.child(div3().truncate().text_size(10).text_color(t.dim).tooltip(where).child(where))))
+    .child(div3().flex_none().text_size(10).text_color(t[agent.status] ?? t.dim).child(status));
+}
 function card(props2, issue, choices, narrow) {
   const { mod, onOpenIssue, onLaunch, onOptions, onInvalid } = props2, t = colors(), id2 = issueCardId(props2.id, issue), linkValid = validLink(issue), reason = props2.launchReason?.(issue) || "", all = Boolean(props2.view.all);
   const optionsEnabled = linkValid && typeof onOptions === "function" && !reason;
   const context = [issue.statusName, issue.identity.connectionId, issue.identity.site, issue.repoBinding.repoRoot, issue.repoBinding.machine || "This Mac"].join(" · ");
   const caption = all ? props2.bindingLabel?.(issue.repoBinding) || repoCaption(issue) : issue.statusName;
-  return v_flex3().id(id2).w_full().min_w(0).max_w(narrow ? 460 : 360).p(10).gap(7).rounded(6).bg(t.chrome).border(1).border_color(t.border).opacity(linkValid ? 1 : 0.6).tooltip(context).child(h_flex3().gap(8).items_center().child(issueLink(id2 + "-key", issue.key, issue, onOpenIssue, onInvalid, { linkValid })).child(div3().flex_1()).when(Boolean(issue.priority), (el) => el.child(div3().max_w(90).truncate().text_size(10).text_color(t.muted).tooltip(issue.priority).child(issue.priority)))).child(issueLink(id2 + "-title", issue.title, issue, onOpenIssue, onInvalid, { title: true, linkValid })).child(h_flex3().gap(5).items_center().child(div3().flex_1().min_w(0).text_size(10).text_color(t.dim).truncate().tooltip(context).child(linkValid ? caption : "Issue unavailable")).child(h_flex3().gap(2).items_center().children(choices.quick.map((program) => programButton(mod, id2 + "-start-" + program.key, issue, program, onLaunch, onInvalid, reason, linkValid))).child(iconButton(mod, id2 + "-options", "more", reason || (choices.overflow.length ? "Choose another agent or launch options" : "Launch options"), capturedAction(issue, (captured, cx) => onOptions(captured, cx), onInvalid), { disabled: !optionsEnabled, size: 25 }))));
+  const agents = linkValid && props2.agentsForIssue?.(issue.url);
+  return v_flex3().id(id2).w_full().min_w(0).max_w(narrow ? 460 : 360).p(10).gap(7).rounded(6).bg(t.chrome).border(1).border_color(t.border).opacity(linkValid ? 1 : 0.6).tooltip(context)
+    .child(h_flex3().gap(8).items_center().child(issueLink(id2 + "-key", issue.key, issue, onOpenIssue, onInvalid, { linkValid })).child(div3().flex_1())
+      .when(Boolean(issue.priority), (el) => el.child(div3().max_w(90).truncate().text_size(10).text_color(t.muted).tooltip(issue.priority).child(issue.priority))))
+    .child(issueLink(id2 + "-title", issue.title, issue, onOpenIssue, onInvalid, { title: true, linkValid }))
+    .child(h_flex3().gap(5).items_center()
+      .child(div3().flex_1().min_w(0).text_size(10).text_color(t.dim).truncate().tooltip(context).child(linkValid ? caption : "Issue unavailable"))
+      .child(h_flex3().gap(2).items_center()
+        .children(choices.quick.map((program) => programButton(mod, id2 + "-start-" + program.key, issue, program, onLaunch, onInvalid, reason, linkValid)))
+        .child(iconButton(mod, id2 + "-options", "more", reason || (choices.overflow.length ? "Choose another agent or launch options" : "Launch options"), capturedAction(issue, (captured, cx) => onOptions(captured, cx), onInvalid), { disabled: !optionsEnabled, size: 25 }))))
+    .when(Boolean(agents?.length), (el) => el.child(v_flex3().gap(3).border_t(1).border_color(t.border).pt(6)
+      .children(agents.map((agent) => issueAgentRow(mod, id2, agent, t, props2.onOpenAgent)))));
 }
 function statusFilter(id2, title, count, active, action, { disabled = false } = {}) {
   const t = colors();
@@ -2781,6 +2811,8 @@ var MissionControlJira = class extends View {
     const saved = uiState();
     this.all = this.props.scope === "all" || this.props.scope !== "space" && saved.all;
     this.board = new IssueBoardState({ query: saved.query, status: saved.status, onChange: () => this.saveUI() });
+    this.issueAgents = new Map();
+    if (!herdr.checking()) this.issueAgentTask = cx.spawn((eventCx) => this.watchIssueAgents(eventCx));
     this.lastConfig = JSON.stringify(herdr.shared(CONFIG_EVENT) || null);
     this.contextKey = null;
     this.syncFromWorld(cx, { force: true });
@@ -2812,6 +2844,24 @@ var MissionControlJira = class extends View {
     });
     this.jobs.push(job);
     return job;
+  }
+  async watchIssueAgents(cx) {
+    const dir = herdr.appHome() + "/jammaloo";
+    while (!this.closed) {
+      const watch = herdr.watchFolder(dir).catch(() => null);
+      try {
+        const text = await herdr.readTextFile(dir + "/board.json");
+        if (this.closed) return;
+        if (text !== this.issueAgentText) {
+          this.issueAgents = indexIssueAgents(text === null ? null : JSON.parse(text));
+          this.issueAgentText = text;
+          cx.notify();
+        }
+      } catch {
+        // A partial hand edit shouldn't clear the last readable associations.
+      }
+      if (await watch === null) await cx.sleep(5e3);
+    }
   }
   world() {
     const spaces2 = herdr.spaces(), focused2 = herdr.focused(), panes2 = herdr.panes().map((p) => ({ ...p, focused: p.focused || p.pane === focused2?.pane }));
@@ -3180,7 +3230,15 @@ var MissionControlJira = class extends View {
     const t = colors(), root = v_flex4().id("jira-panel").size_full().min_h(0).bg(t.surface);
     if (!this.props.hideHeader) root.child(this.header("Jira"));
     if (this.error) root.child(div4().id("jira-action-error").px(12).py(7).text_size(11).text_color(t.blocked).child(this.error));
-    return root.child(renderIssueBoard({ id: "jira-board", mod: MOD, state: this.board, view: this.data.view(), preferences: this.config?.preferences.launch || {}, toolsForMachine: (machine3) => this.tools.get(machineKey(machine3)) || [], launchReason: (issue) => this.launchReason(issue), onOpenIssue: (issue, eventCx) => this.openIssue(issue, eventCx), onLaunch: (issue, key3, eventCx) => this.startIssue(issue, key3, eventCx), onOptions: (issue, eventCx) => this.startIssue(issue, void 0, eventCx, { options: true }), onRefresh: (_value, eventCx) => this.syncFromWorld(eventCx, { force: true }), onSetup: (binding, eventCx) => this.openSetup(binding, eventCx), onScopeChange: (all, eventCx) => this.setScope(all, eventCx), onLoadMore: (_value, eventCx) => this.spawn(eventCx, () => this.data.refresh({ loadMore: true })), onInvalid: (message, eventCx) => {
+    const view = this.data.view(), agentsForIssue = this.issueAgents.size && view.data?.length
+      ? agentsForIssues(this.issueAgents, { agents: herdr.agents(), terminals: herdr.terminals(), spaces: herdr.spaces(), machines: herdr.machines() })
+      : undefined;
+    return root.child(renderIssueBoard({ id: "jira-board", mod: MOD, state: this.board, view, agentsForIssue,
+      onOpenAgent: (pane) => {
+        if (this.props.jammalooView) herdr.run("layout.select", { stack: "jammaloo-view", child: "main" });
+        herdr.run("pane.focus", { pane });
+      },
+      preferences: this.config?.preferences.launch || {}, toolsForMachine: (machine3) => this.tools.get(machineKey(machine3)) || [], launchReason: (issue) => this.launchReason(issue), onOpenIssue: (issue, eventCx) => this.openIssue(issue, eventCx), onLaunch: (issue, key3, eventCx) => this.startIssue(issue, key3, eventCx), onOptions: (issue, eventCx) => this.startIssue(issue, void 0, eventCx, { options: true }), onRefresh: (_value, eventCx) => this.syncFromWorld(eventCx, { force: true }), onSetup: (binding, eventCx) => this.openSetup(binding, eventCx), onScopeChange: (all, eventCx) => this.setScope(all, eventCx), onLoadMore: (_value, eventCx) => this.spawn(eventCx, () => this.data.refresh({ loadMore: true })), onInvalid: (message, eventCx) => {
       this.error = message;
       eventCx.notify();
     } }, cx));
@@ -3195,6 +3253,7 @@ var MissionControlJira = class extends View {
     for (const timer of this.timers) timer?.cancel?.();
     for (const job of this.jobs) job?.cancel?.();
     this.commandTask?.cancel?.();
+    this.issueAgentTask?.cancel?.();
     for (const input of this.inputs) input.release();
   }
 };

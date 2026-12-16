@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.34` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.35` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -508,6 +508,9 @@ reload again.
   on the card, and Herdr showing it.
 - A Jira agent launch puts the ticket and launched agent in **In progress**.
   Reopening a launch with an existing task leaves the task in its current column.
+  The Jira ticket also shows agents on Board tasks linked in their notes,
+  or agents whose own recorded links include the ticket. A live row opens
+  its terminal; an ended or away agent stays visible but isn't clickable.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.

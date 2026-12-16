@@ -26,7 +26,7 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.34`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.35`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -51,6 +51,10 @@ Use the Jira issue's agent button to launch into its space with the Jira
 issue as context. The agent opens in Terminals and a task with the issue link
 and the agent is added to **In progress** on the Board. Reopening a launch
 doesn't duplicate the card or move it back if you already moved it.
+
+Jira tickets show their linked Board agents underneath, with their status
+and location. Click a running agent to open its terminal. To link a Board
+task manually, paste the Jira issue URL into its notes.
 
 Upgrading from `0.1.21`? Close the old board before installing. Move the
 folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
