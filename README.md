@@ -18,15 +18,15 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
 - **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**,
   **Agent Status**, and **Jira**, plus a settings cog for showing and hiding
-  tabs. Jira is shown by default; only visible tabs appear in the cycle. The
-  Agents sidebar can mark idle agents unread and pin agents; `cmd-alt-1` through
+  tabs. Jira is shown by default; only visible tabs appear in the cycle. The Agents sidebar can mark idle agents unread and pin agents; clicking an
+  agent returns to its terminal, including from Jira. `cmd-alt-1` through
   `cmd-alt-9` select agents in sidebar order. The right sidebar offers Changes,
   not Files. Jira swimlanes match the statuses present in loaded tickets.
 - **Better Alerts** (`mods/better-alerts`): desktop alerts when an agent needs
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.33`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.34`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup

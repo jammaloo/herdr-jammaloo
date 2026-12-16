@@ -26,6 +26,11 @@ function find(node, id) {
   }
   return null;
 }
+function openTerminal(target, command = "pane.focus") {
+  const stack = find(layout(), "jammaloo-view");
+  if (stack && stack.active !== "main") run("layout.select", { stack: "jammaloo-view", child: "main" });
+  run(command, target);
+}
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -318,7 +323,7 @@ export default class Agents extends View {
   }
 
   peek(addr) {
-    run("terminal.peek", { terminal: addr });
+    openTerminal({ terminal: addr }, "terminal.peek");
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
@@ -349,7 +354,7 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .cursor_pointer()
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .on_click(() => openTerminal({ terminal: k.address }, this.listed.has(k.address) ? "pane.focus" : "terminal.peek"))
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
@@ -494,7 +499,7 @@ export default class Agents extends View {
           .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .tooltip(where)
-          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .on_click(() => openTerminal({ pane: a.pane }))
           .on_mouse_down("right", () => this.menu(a))
           .child(h_flex().flex_1().min_w(0).justify_end()
             .child(icon(a.program, 15, t.foreground) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
@@ -586,7 +591,7 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_click(() => openTerminal({ pane: a.pane }))
         .on_mouse_down("right", () => this.menu(a))
         // The icon folds the helpers too, unless one needs you.
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`).flex_none()
