@@ -2,19 +2,19 @@
 // See RECIPE.md. Props: none → the board; { role: "view-tabs" } → the layout's view tabs.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Checkbox, Button } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Checkbox, Button, ScrollHandle } from "gpui-base";
 import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, openOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
 import { Store, newId, DIR } from "./store.js";
 import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupUrl } from "./cache.js";
 import { Codex } from "./codex.js";
 import { GhPrs } from "./gh.js";
 import { JiraLaunchQueue } from "./jira.js";
+import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
 
 const ICONS = "mods/workspace-chrome";
 const COL_W = 280;
 const COL_GAP = 10;
 const COL_STRIDE = COL_W + COL_GAP;
-const DRAG_EDGE = 56;
 const INBOX = "inbox";
 const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
@@ -34,7 +34,7 @@ const viewTabs = () => {
 
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.36";
+const BUILD = "0.1.37";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -216,6 +216,7 @@ export default class Board extends View {
     this.press = null;     // a press that may become a drag
     this.drag = null;
     this.over = null;      // where a drag would land: { col, index } or { task }
+    this.columnScrolls = new Map();
     this.bar = null;       // the bottom prompt: confirm, move picker or help
     this.known = {};       // knownAgents per machine
     this.launch = null;    // the open card's launch form
@@ -1366,21 +1367,27 @@ export default class Board extends View {
     if (this.drag && this.over) {
       // The pointer stays still while the columns move. Keep the preview only
       // while its column is still under the pointer; release hit-tests afresh.
-      const at = this.dragPoint.x + next - COL_GAP;
-      const col = at >= 0 && at % COL_STRIDE < COL_W ? this.cols[Math.floor(at / COL_STRIDE)] : null;
-      if (col?.id !== this.over.col) this.over = null;
+      if (this.dragColumn(this.dragPoint.x, next)?.id !== this.over.col) this.over = null;
     }
     return true;
   }
 
-  edgeScroll() {
-    const { x, y, h } = this.dragPoint;
-    const w = this.viewW;
-    if (x < 0 || x >= w || y < 0 || y >= h) return 0;
-    const edge = Math.min(DRAG_EDGE, w / 2);
-    if (x < edge) return -18 * (1 - x / edge);
-    if (w - x < edge) return 18 * (1 - (w - x) / edge);
-    return 0;
+  dragColumn(x, offset) {
+    const at = x + offset - COL_GAP;
+    return at >= 0 && at % COL_STRIDE < COL_W ? this.cols[Math.floor(at / COL_STRIDE)] : null;
+  }
+
+  scrollDrag() {
+    const { x, y, w, h } = this.dragPoint;
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
+    const offset = this.scrollX ?? 0, dx = edgeStep(x, w);
+    if (dx && this.scrollTo(offset + dx)) return true;
+    const col = this.dragColumn(x, offset);
+    const scroll = col && this.columnScrolls.get(col.id);
+    if (!scroll || !scroll.step(scroll.edge(y - (h - COL_GAP - scroll.size())))) return false;
+    // Native hit-testing on release uses the new card or gap, not this old marker.
+    this.over = null;
+    return true;
   }
 
   dragMove(e, cx) {
@@ -1390,18 +1397,17 @@ export default class Board extends View {
     if (!this.drag && Math.abs(e.position.x - press.x) + Math.abs(e.position.y - press.y) <= 4) return;
     this.drag = true;
     const zoom = this.viewZoom ?? 1;
-    this.dragPoint = { x: e.local_position.x / zoom, y: e.local_position.y / zoom, h: e.bounds.height / zoom };
+    this.dragPoint = { x: e.local_position.x / zoom, y: e.local_position.y / zoom, w: e.bounds.width / zoom, h: e.bounds.height / zoom };
+    const startScroll = this.scrollingPress !== press && this.scrollDrag();
     cx.notify();
-    if (this.scrollingPress === press || !this.edgeScroll()) return;
+    if (!startScroll) return;
     this.scrollingPress = press;
     cx.spawn(async (cx) => {
       try {
         // No idle timer, and no second loop if more moves arrive at the edge.
         while (this.press === press && !this.archiveView) {
-          await cx.sleep(16);
-          if (this.press !== press || this.archiveView) break;
-          const dx = this.edgeScroll();
-          if (!dx || !this.scrollTo((this.scrollX ?? 0) + dx)) break;
+          await cx.sleep(SCROLL_TICK);
+          if (this.press !== press || this.archiveView || !this.scrollDrag()) break;
           cx.notify();
         }
       } finally {
@@ -1674,19 +1680,25 @@ export default class Board extends View {
     const showLine = (i) => !inbox && this.drag && this.press?.kind && this.over?.col === col.id && this.over.index === i;
     // Drawn over the gap between cards, taking no room: a line that pushed the cards down moved the card out
     // from under the mouse, which moved the line, which moved the card back (it flickered).
-    // Above the first card and below the last there's no gap (the scroll area would clip it): just inside.
-    const line = (edge, inside) => div().absolute().left(0).right(0).h(2).rounded(1).bg(t.accent)
-      .when(edge === "top", (el) => el.top(inside ? 0 : -4)).when(edge === "bottom", (el) => el.bottom(inside ? 0 : -4));
+    // At the first and last cards there's no gap: draw just inside the card.
+    const line = () => div().absolute().left(0).right(0).h(2).rounded(1).bg(t.accent);
+    const gap = (index) => div().id(`gap-${col.id}-${index}`).relative().w_full().h(6).flex_none()
+      .when(this.drag, (el) => {
+        const target = { col: col.id, index };
+        return el.on_mouse_move((_e, cx) => this.track(target, cx))
+          .on_mouse_up("left", (_e, cx) => this.endDrag(target, cx));
+      }).when(showLine(index), (el) => el.child(line().top(2)));
     const cards = [];
     const last = col.items.length - 1;
     col.items.forEach((item, i) => {
-      const before = showLine(i);
+      if (i > 0 || draft) cards.push(gap(i));
+      const before = i === 0 && !draft && showLine(0);
       const after = i === last && (showLine(col.items.length) || showLine(Infinity));
       const card = this.card(t, col, item, i, now);
-      cards.push(before || after ? div().relative().w_full().child(card).when(before, (el) => el.child(line("top", i === 0))).when(after, (el) => el.child(line("bottom", true))) : card);
+      cards.push(before || after ? div().relative().w_full().child(card).when(before, (el) => el.child(line().top(0))).when(after, (el) => el.child(line().bottom(0))) : card);
     });
-    if (!col.items.length && (showLine(0) || showLine(Infinity))) cards.push(div().relative().h(2).w_full().child(line(null)));
-    if (this.rename?.kind === "new" && this.rename.id === col.id) {
+    if (!col.items.length && (showLine(0) || showLine(Infinity))) cards.push(div().relative().h(2).w_full().child(line().top(0)));
+    if (draft) {
       cards.unshift(v_flex().id(`draft-${col.id}`).p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(this.field(t, this.rename.state))
@@ -1717,16 +1729,19 @@ export default class Board extends View {
     // A click on a column's empty space or header selects it (the click then reaches the board, which takes
     // the keyboard).
     const pickCol = (_e, cx) => { if (this.sel.c !== col.index) this.sel = { c: col.index, i: 0 }; this.follow = null; this.cardMenu = null; cx.notify(); };
-    // In a gap, keep the insertion point from the adjacent card. When the
-    // pointer arrives from a different column, drop at this column's end.
-    const bodyTarget = () => this.over?.col === col.id && this.over.index != null ? this.over : { col: col.id, index: col.items.length };
+    const bodyTarget = { col: col.id, index: col.items.length };
+    const body = v_flex().id(`cb-${col.id}`).flex_1().min_h(0).overflow_y_scroll()
+      .on_size_change((_size, cx) => {
+        if (this.columnScrolls.has(col.id)) return;
+        this.columnScrolls.set(col.id, new DragScroll("y", ScrollHandle.new()));
+        cx.notify();
+      })
+      .on_mouse_move((_e, cx) => this.track(this.drag ? bodyTarget : null, cx))
+      .on_mouse_up("left", (_e, cx) => { if (this.drag) this.endDrag(bodyTarget, cx); });
     return v_flex().id(`col-${col.id}`).w(COL_W).flex_none().min_h(0).on_mouse_down("left", pickCol)
       .child(header)
       .when(!!menu, (el) => el.child(menu))
-      .child(v_flex().id(`cb-${col.id}`).flex_1().min_h(0).overflow_y_scroll().gap(6)
-        .on_mouse_move((_e, cx) => this.track(this.drag ? bodyTarget() : null, cx))
-        .on_mouse_up("left", (_e, cx) => { if (this.drag) this.endDrag(bodyTarget(), cx); })
-        .children(cards)
+      .child(body.when(this.columnScrolls.has(col.id), (el) => this.columnScrolls.get(col.id).attach(el, div())).children(cards)
         .when(col.items.length === 0 && inbox, (el) => el.child(div().px(4).text_size(11.5).text_color(t.dim).child(filtering ? "No agent matches the filter." : "Agents you start in Herdr wait here until you give them a task.")))
         // An empty column shows no selected card, so the selection is this outline instead.
         .when(col.items.length === 0 && !inbox && selCol && !draft, (el) => el.child(div().id(`empty-${col.id}`).h(40).rounded(8).border(1).border_dashed().border_color(t.accent)

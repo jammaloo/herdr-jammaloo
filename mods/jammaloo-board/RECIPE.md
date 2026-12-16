@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.36` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.37` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -85,8 +85,9 @@ One full-size view on `canvas`, top to bottom:
   agent; renaming it (`e`) or dragging it to a column makes it a task.
 - **Drag** (press, move 4px): a ghost card follows the pointer, the lifted
   card fades to 35%, and an `accent` line shows where it lands.
-  Hold the pointer near either edge of the columns while dragging to scroll
-  sideways. Move back from the edge to stop, or release on the destination.
+  Hold near the left or right edge to scroll the board sideways, or near the
+  top or bottom to scroll the column under the pointer. Scrolling speeds up
+  closer to the edge. Move away from the edge to stop.
   - A task → a column: placed at the line.
   - An Inbox entry → a column: a new task holding that agent.
   - An Inbox entry or an agent row → the middle of a task card (the card
@@ -504,6 +505,8 @@ reload again.
 - Drag a task from the first task column to a column off screen. Hold at the
   right edge without moving the mouse, then release on the newly visible
   column. The task lands in that column; the left edge scrolls back.
+  In a tall column, hold at the bottom or top and release in a newly visible
+  gap. The task lands in that gap, not at the end of the column.
 - Launch opens a named tab in the chosen space with the agent running, its row
   on the card, and Herdr showing it.
 - A Jira agent launch puts the ticket and launched agent in **In progress**.
@@ -516,6 +519,10 @@ reload again.
   including empty columns for available workflow steps. A successful drop
   updates Jira; a rejected drop leaves the ticket where it was. Jira API
   connections only; CLI and MCP remain read-only.
+  Hold near a side edge to reveal more statuses, or near the top or bottom
+  to scroll the current column (the whole list in a narrow window).
+- Drag a Jira column by its header. The line marks the insertion point.
+  Dropping changes the saved display order, not Jira or the tickets' statuses.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.

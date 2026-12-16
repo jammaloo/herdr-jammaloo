@@ -1,10 +1,12 @@
 // src/mods/mission-control-jira/main.js
 import { View, div as div4 } from "gpui-kit";
-import { v_flex as v_flex4, h_flex as h_flex4, InputState as InputState3, Input as Input3, TextareaState, Textarea } from "gpui-base";
+import { v_flex as v_flex4, h_flex as h_flex4, InputState as InputState3, Input as Input3, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import * as herdr from "herdr";
 // Vendored from CiprianSpiridon/herdr-mission-control at 594284673251bf085d2395b301868147de6e7ca3.
 import { handoffLaunch } from "./handoff.js";
 import { agentsForIssues, indexIssueAgents } from "./issue-agents.js";
+import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
+import { laneDrop, moveLane, orderLanes } from "./lane-order.js";
 
 // src/shared/config.js
 var CONFIG_VERSION = 1;
@@ -2110,6 +2112,14 @@ var copy3 = (value) => JSON.parse(JSON.stringify(value));
 var issueCardId = (board, issue) => board + "-issue-" + issueIdentityKey(issue);
 const jiraLane = ({ statusGroup, statusName }) => `${statusGroup}:${statusName.trim().toLowerCase()}`;
 const DRAG_PREVIEW_HEIGHT = 64;
+const COLUMN_PREVIEW_HEIGHT = 32;
+const LANE_GAP = 12;
+const STACK_GAP = 16;
+const LANE_ORDER = "jammaloo-jira-lane-order-v1";
+const savedLaneOrder = () => {
+  const order = herdr.shared(LANE_ORDER);
+  return Array.isArray(order) ? order : [];
+};
 var fail9 = () => {
   throw Object.assign(Error("Choose an available issue filter."), { code: "INVALID_FILTER" });
 };
@@ -2120,6 +2130,9 @@ var IssueBoardState = class {
     this.query = query;
     this.status = status;
     this.width = 0;
+    this.horizontal = new DragScroll("x", ScrollHandle.new());
+    this.stacked = new DragScroll("y", ScrollHandle.new());
+    this.laneScrolls = new Map();
     this.onChange = onChange;
     this.closed = false;
     this.search = createSearch("Search issues", (value, cx) => {
@@ -2133,7 +2146,54 @@ var IssueBoardState = class {
     return { query: this.query, status: this.status };
   }
   pressIssue(issue, e) {
-    this.drag = { issue, key: issueIdentityKey(issue), start: e.position, targets: null, active: false };
+    this.drag = { kind: "issue", issue, key: issueIdentityKey(issue), start: e.position, targets: null, active: false };
+  }
+  pressColumn(lane, e) {
+    this.drag = { kind: "column", lane, start: e.position, active: false };
+  }
+  measureLane(id, size, cx) {
+    const zoom = Number(herdr.settings().zoom) || 1;
+    const width = size.width / zoom, height = size.height / zoom;
+    const lane = this.laneScrolls.get(id);
+    if (lane?.width === width && lane.height === height && (this.narrow || lane.scroll)) return;
+    const scroll = lane?.scroll ?? (this.narrow ? null : new DragScroll("y", ScrollHandle.new()));
+    this.laneScrolls.set(id, { width, height, scroll });
+    cx.notify();
+  }
+  columnDrop(drag, point) {
+    const { x, y, w, h } = point;
+    if (x < 0 || x >= w || y < 0 || y >= h) return null;
+    return this.narrow
+      ? laneDrop(this.lanes, this.laneScrolls, "height", y + this.stacked.offset(), STACK_GAP, drag.lane.id)
+      : laneDrop(this.lanes, this.laneScrolls, "width", x + this.horizontal.offset(), LANE_GAP, drag.lane.id);
+  }
+  dragPoint(e, zoom) {
+    return {
+      x: e.local_position.x / zoom, y: e.local_position.y / zoom,
+      w: e.bounds.width / zoom, h: e.bounds.height / zoom,
+    };
+  }
+  scrollDrag(drag) {
+    const { x, y, w, h } = drag.point;
+    if (x < 0 || x >= w || y < 0 || y >= h) return false;
+    if (this.narrow) return this.stacked.step(edgeStep(y, h));
+    if (this.horizontal.step(edgeStep(x, w))) {
+      this.hoverLane = null;
+      return true;
+    }
+    if (drag.kind === "column") return false;
+    let at = x + this.horizontal.offset();
+    for (const lane of this.lanes) {
+      const metrics = this.laneScrolls.get(lane.id);
+      if (!metrics || at < 0) return false;
+      if (at < metrics.width) {
+        this.hoverLane = lane.id;
+        const scroll = metrics.scroll;
+        return Boolean(scroll?.step(scroll.edge(y - (h - 1 - scroll.size()))));
+      }
+      at -= metrics.width + LANE_GAP;
+    }
+    return false;
   }
   moveDrag(e, cx, loadTargets) {
     const drag = this.drag;
@@ -2142,16 +2202,35 @@ var IssueBoardState = class {
     const starting = !drag.active;
     if (starting && Math.abs(e.position.x - drag.start.x) + Math.abs(e.position.y - drag.start.y) <= 4) return;
     const zoom = drag.zoom ??= Number(herdr.settings().zoom) || 1;
-    const x = e.local_position.x / zoom, y = e.local_position.y / zoom;
-    const w = e.bounds.width / zoom, h = e.bounds.height / zoom, width = Math.min(280, w), gap = 12;
+    drag.point = this.dragPoint(e, zoom);
+    const { x, y, w, h } = drag.point, column = drag.kind === "column";
+    const width = Math.min(column ? 220 : 280, w), height = column ? COLUMN_PREVIEW_HEIGHT : DRAG_PREVIEW_HEIGHT, gap = 12;
     drag.preview = {
-      width,
+      width, height,
       left: Math.max(0, Math.min(x + gap, w - width)),
-      top: Math.max(0, y + gap + DRAG_PREVIEW_HEIGHT <= h ? y + gap : y - gap - DRAG_PREVIEW_HEIGHT),
+      top: Math.max(0, y + gap + height <= h ? y + gap : y - gap - height),
     };
+    if (column) drag.destination = this.columnDrop(drag, drag.point);
     if (starting) {
       drag.active = true;
-      loadTargets(drag, cx);
+      if (!column) loadTargets(drag, cx);
+    }
+    if (!drag.scrolling && this.scrollDrag(drag)) {
+      drag.scrolling = true;
+      cx.spawn(async (eventCx) => {
+        try {
+          while (this.drag === drag) {
+            await eventCx.sleep(SCROLL_TICK);
+            if (this.drag !== drag) break;
+            if (column) drag.destination = this.columnDrop(drag, drag.point);
+            const scrolled = this.scrollDrag(drag);
+            if (scrolled || column) eventCx.notify();
+            if (!scrolled) break;
+          }
+        } finally {
+          drag.scrolling = false;
+        }
+      });
     }
     cx.notify();
   }
@@ -2161,7 +2240,7 @@ var IssueBoardState = class {
     if (!drag?.active) return;
     this.dragEnd = Date.now();
     cx.notify();
-    if (destination && jiraLane(drag.issue) !== jiraLane(destination) && !drag.failed) move(drag, destination, cx);
+    if (destination && (drag.kind === "column" || jiraLane(drag.issue) !== jiraLane(destination) && !drag.failed)) move(drag, destination, cx);
   }
   wasDrag() {
     return this.drag?.active || Date.now() - (this.dragEnd ?? 0) < 300;
@@ -2175,7 +2254,11 @@ var IssueBoardState = class {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.drag = null;
     this.search.release();
+    this.horizontal.handle.release();
+    this.stacked.handle.release();
+    for (const { scroll } of this.laneScrolls.values()) scroll?.handle.release();
   }
 };
 function validLink(issue) {
@@ -2268,10 +2351,13 @@ function card(props2, issue, choices, narrow) {
       .children(agents.map((agent) => issueAgentRow(mod, id2, agent, t, props2.onOpenAgent)))));
 }
 function dragPreview(drag, t) {
-  const { left, top, width } = drag.preview, { key, title, priority } = drag.issue;
+  const { left, top, width, height } = drag.preview;
   // No controls or pointer handlers: the lane beneath the cursor still receives the drop.
-  return v_flex3().absolute().left(left).top(top).w(width).h(DRAG_PREVIEW_HEIGHT).overflow_hidden()
-    .p(7).gap(3).rounded(6).bg(t.chrome).border(1).border_color(t.accent).opacity(0.82)
+  const preview = v_flex3().absolute().left(left).top(top).w(width).h(height).overflow_hidden()
+    .p(7).gap(3).rounded(6).bg(t.chrome).border(1).border_color(t.accent).opacity(0.82);
+  if (drag.kind === "column") return preview.child(label(drag.lane.statusName));
+  const { key, title, priority } = drag.issue;
+  return preview
     .child(h_flex3().gap(8).items_center()
       .child(div3().text_size(10).text_color(t.accent).truncate().child(key))
       .child(div3().flex_1())
@@ -2288,7 +2374,7 @@ function age(value, now2) {
   const minutes = Math.max(0, Math.floor((now2 - value) / 6e4));
   return minutes === 0 ? "just now" : minutes < 60 ? minutes + "m ago" : Math.floor(minutes / 60) + "h ago";
 }
-function statusLanes(visible, filtered, targets) {
+function statusLanes(visible, filtered, targets, order = []) {
   const lanes = new Map();
   const laneFor = (status, color) => {
     const id = jiraLane(status);
@@ -2302,9 +2388,12 @@ function statusLanes(visible, filtered, targets) {
   for (const group of visible) {
     for (const issue of filtered[group.key]) laneFor(issue, group.color).rows.push(issue);
   }
-  // Preserve the order of existing columns during a drag; append empty workflow destinations.
-  for (const status of targets ?? []) laneFor(status, groups.find((group) => group.key === status.statusGroup).color);
-  return [...lanes.values()];
+  const ordered = orderLanes([...lanes.values()], order);
+  // Empty workflow destinations are temporary and must not shift existing columns.
+  for (const status of targets ?? []) {
+    if (!lanes.has(jiraLane(status))) ordered.push(laneFor(status, groups.find((group) => group.key === status.statusGroup).color));
+  }
+  return ordered;
 }
 
 function renderIssueBoard(options, cx) {
@@ -2312,7 +2401,9 @@ function renderIssueBoard(options, cx) {
   const drag = state.drag?.active ? state.drag : null;
   const guard = (action) => action && ((...args) => { if (!state.wasDrag()) return action(...args); });
   for (const key of ["onOpenIssue", "onLaunch", "onOptions", "onOpenAgent"]) props2[key] = guard(props2[key]);
-  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered, drag?.targets), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered, drag?.targets, savedLaneOrder()), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+  state.narrow = narrow;
+  state.lanes = lanes;
   const unavailable = !data.length && ["error", "setup", "unbound"].includes(view.state), loading = !data.length && view.state === "loading", unknown = unavailable || loading;
   const choices = /* @__PURE__ */ new Map();
   for (const issue of data) {
@@ -2337,13 +2428,20 @@ function renderIssueBoard(options, cx) {
     if (!state.wasDrag()) state.selectStatus(group.key, eventCx);
   }))];
   const filters = (props2.width ?? state.width) < 360 ? v_flex3().id(id2 + "-filters-wrapped").gap(3).child(h_flex3().gap(3).items_center().children(filterButtons.slice(0, 2))).child(h_flex3().gap(3).items_center().children(filterButtons.slice(2))) : h_flex3().gap(3).items_center().children(filterButtons).child(div3().flex_1());
-  const targetIds = new Set(drag?.targets?.map(jiraLane));
+  const targetIds = new Set(drag?.targets?.map(jiraLane)), columnDrag = drag?.kind === "column" ? drag : null;
+  const canReorder = lanes.length > 1 && drag?.kind !== "issue";
   const column = (lane) => {
     const allowed = targetIds.has(lane.id), hovered = state.hoverLane === lane.id;
-    const rows = lane.rows, content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0)
-      .children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
+    const marker = columnDrag?.destination?.id === lane.id ? columnDrag.destination : null;
+    const rows = lane.rows, scroller = state.laneScrolls.get(lane.id)?.scroll;
+    let content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0);
+    if (!narrow) {
+      content = content.flex_1().min_h(0).overflow_y_scrollbar();
+      if (scroller) content = scroller.attach(content, div3());
+    }
+    content = content.children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
       .when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + lane.id).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child("Drop to move to " + lane.statusName)));
-    return v_flex3().id(id2 + "-column-" + lane.id).min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9)
+    return v_flex3().id(id2 + "-column-" + lane.id).relative().min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9)
       .rounded(6).border(1).border_color(allowed ? t.accent : "#00000000").when(allowed && hovered, (el) => el.bg(t.selected))
       .on_hover((inside, eventCx) => {
         if (inside) state.hoverLane = lane.id;
@@ -2351,21 +2449,41 @@ function renderIssueBoard(options, cx) {
         if (state.drag?.active) eventCx.notify();
       })
       .on_mouse_up("left", (_e, eventCx) => {
-        if (!state.drag?.active) return;
+        if (!state.drag?.active || state.drag.kind !== "issue") return;
         eventCx.stop_propagation();
         state.finishDrag(lane, eventCx, props2.onMove);
       })
+      .on_size_change((size, eventCx) => state.measureLane(lane.id, size, eventCx))
       .when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0))
-      .child(h_flex3().gap(6).px(2).h(22).items_center().child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim)).child(div3().text_size(11).font_semibold().text_color(t.muted).child(lane.statusName)).child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 })))
-      .child(narrow ? content : content.flex_1().min_h(0).overflow_y_scrollbar());
+      .when(columnDrag?.lane.id === lane.id, (el) => el.opacity(0.45))
+      .child(h_flex3().id(id2 + "-heading-" + lane.id).gap(6).px(2).h(22).items_center()
+        .when(canReorder, (el) => el.cursor_pointer().tooltip("Drag to reorder " + lane.statusName)
+          .on_mouse_down("left", (e, eventCx) => {
+            eventCx.stop_propagation();
+            state.pressColumn(lane, e);
+          }).child(div3().flex_none().text_color(t.dim).child("⠿")))
+        .child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim))
+        .child(div3().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(lane.statusName))
+        .child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 })))
+      .child(content)
+      .when(Boolean(marker), (el) => {
+        const line = div3().absolute().rounded(1).bg(t.accent);
+        return el.child(narrow
+          ? (marker.after ? line.bottom(0) : line.top(0)).left(0).right(0).h(2)
+          : (marker.after ? line.right(0) : line.left(0)).top(0).bottom(0).w(2));
+      });
   };
   const body = !lanes.length
-    ? v_flex3().id(id2 + "-empty-board").flex_1().min_h(0).items_center().justify_center().text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : state.status === "all" ? "No issues" : "No " + visible[0].title.toLowerCase() + " issues")
+    ? v_flex3().id(id2 + "-empty-board").size_full().items_center().justify_center().text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : state.status === "all" ? "No issues" : "No " + visible[0].title.toLowerCase() + " issues")
     : narrow
-      ? v_flex3().id(id2 + "-stacked").flex_1().min_h(0).overflow_y_scrollbar().gap(16).children(lanes.map(column))
-      : h_flex3().id(id2 + "-columns").flex_1().min_h(0).items_start().overflow_x_scroll().gap(12).children(lanes.map(column));
+      ? state.stacked.attach(v_flex3().id(id2 + "-stacked").size_full().overflow_y_scrollbar().gap(STACK_GAP), div3()).children(lanes.map(column))
+      : state.horizontal.attach(h_flex3().id(id2 + "-columns").size_full().items_start().overflow_x_scroll().gap(LANE_GAP), div3()).children(lanes.map(column));
+  // Reuse the footer so starting a drag doesn't move the bottom of the drop area.
+  const moveHint = columnDrag ? "Drop to reorder columns · Jira status stays unchanged" : props2.moving ? "Updating Jira status…" : drag && !drag.failed
+    ? drag.targets === null ? "Checking Jira workflow…" : drag.targets.length ? "Drop onto a highlighted status." : "No available moves without additional fields."
+    : null;
   const errors = view.errors || [], snapshotTimes = (view.bindings || []).map((b) => b.snapshot?.fetchedAt).filter(Number.isFinite), fetchedAt = snapshotTimes.length ? Math.min(...snapshotTimes) : null;
-  const footer = h_flex3().gap(8).items_center().text_size(10).text_color(t.dim).child(div3().flex_1().min_w(0).truncate().child(loading ? "Loading" : unavailable ? "Source unavailable" : String(count) + (state.query || state.status !== "all" ? " / " + data.length : "") + " loaded" + (fetchedAt !== null ? " · " + (errors.length ? "Cached · " : "") + "Updated " + age(fetchedAt, props2.now ?? Date.now()) : ""))).when(Boolean(view.truncated), (el) => el.child(label(view.limitReached ? "Select a space to see more" : "More results", { muted: true, size: 10 }))).when(Boolean(view.truncated && !view.limitReached && (view.bindings || []).some((b) => b.snapshot?.cursor)), (el) => el.child(textButton(id2 + "-load-more", "Load more", (_e, eventCx) => {
+  const footer = h_flex3().gap(8).items_center().text_size(10).text_color(t.dim).child(div3().flex_1().min_w(0).truncate().child(moveHint ?? (loading ? "Loading" : unavailable ? "Source unavailable" : String(count) + (state.query || state.status !== "all" ? " / " + data.length : "") + " loaded" + (fetchedAt !== null ? " · " + (errors.length ? "Cached · " : "") + "Updated " + age(fetchedAt, props2.now ?? Date.now()) : "")))).when(Boolean(view.truncated), (el) => el.child(label(view.limitReached ? "Select a space to see more" : "More results", { muted: true, size: 10 }))).when(Boolean(view.truncated && !view.limitReached && (view.bindings || []).some((b) => b.snapshot?.cursor)), (el) => el.child(textButton(id2 + "-load-more", "Load more", (_e, eventCx) => {
     eventCx.stop_propagation();
     props2.onLoadMore?.(void 0, eventCx);
   }, { disabled: Boolean(view.loading) || typeof props2.onLoadMore !== "function" })));
@@ -2374,11 +2492,7 @@ function renderIssueBoard(options, cx) {
     eventCx.stop_propagation();
     props2.onSetup(void 0, eventCx);
   }))) : null;
-  const moveHint = props2.moving ? "Updating Jira status…" : drag && !drag.failed
-    ? drag.targets === null ? "Checking Jira workflow…" : drag.targets.length ? "Drop onto a highlighted status." : "No available moves without additional fields."
-    : null;
-  return v_flex3().id(id2).size_full().min_w(0).min_h(0).relative().p(narrow ? 10 : 14).gap(10).bg(t.surface).text_size(12)
-    .on_window_mouse_move((e, eventCx) => state.moveDrag(e, eventCx, props2.onDrag))
+  return v_flex3().id(id2).size_full().min_w(0).min_h(0).p(narrow ? 10 : 14).gap(10).bg(t.surface).text_size(12)
     .on_mouse_up("left", (_e, eventCx) => state.finishDrag(null, eventCx))
     .on_hover((inside, eventCx) => { if (!inside) state.finishDrag(null, eventCx); })
     .on_size_change((size, eventCx) => {
@@ -2387,8 +2501,20 @@ function renderIssueBoard(options, cx) {
         eventCx.notify();
       }
     }).child(toolbar).child(filters).when(Boolean(errorBanner), (el) => el.child(errorBanner)).when(Boolean(setupBanner), (el) => el.child(setupBanner))
-    .child(body).when(Boolean(moveHint), (el) => el.child(label(moveHint, { muted: true, size: 11 }))).child(footer)
-    .when(Boolean(drag), (el) => el.child(dragPreview(drag, t)));
+    .child(div3().id(id2 + "-viewport").relative().flex_1().w_full().min_h(0).overflow_hidden()
+      .on_window_mouse_move((e, eventCx) => state.moveDrag(e, eventCx, props2.onDrag))
+      .on_mouse_up("left", (e, eventCx) => {
+        const current = state.drag;
+        if (!current?.active || current.kind !== "column") return;
+        eventCx.stop_propagation();
+        const target = e.local_position && e.bounds ? state.columnDrop(current, state.dragPoint(e, current.zoom)) : null;
+        state.finishDrag(target, eventCx, (drag, destination) => {
+          const available = statusLanes(groups, groupIssues(data)).map((lane) => lane.id);
+          herdr.setShared(LANE_ORDER, moveLane(savedLaneOrder(), available, drag.lane.id, destination));
+        });
+      })
+      .child(body).when(Boolean(drag), (el) => el.child(dragPreview(drag, t))))
+    .child(footer);
 }
 
 // src/mods/mission-control-jira/data.js

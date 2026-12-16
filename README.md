@@ -26,7 +26,7 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.36`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.37`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -61,6 +61,13 @@ in Jira. A faded ticket preview follows the pointer, and available statuses
 with no tickets appear while you drag. This requires a Jira API connection
 with transition permission. CLI and MCP connections are read-only. If a move
 requires extra fields, open the issue in Jira.
+
+While dragging on either board, hold near an edge to scroll. Side edges
+reveal more columns; the top and bottom scroll the column under the pointer
+(or the stacked Jira list in a narrow window).
+
+Drag a Jira column by its header to reorder the columns. Herdr remembers
+the order; this doesn't change any Jira statuses.
 
 Upgrading from `0.1.21`? Close the old board before installing. Move the
 folder containing `board.json` and `backups/` to `~/.config/herdr-app/jammaloo/`
