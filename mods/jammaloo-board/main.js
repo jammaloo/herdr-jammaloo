@@ -12,7 +12,7 @@ import { JiraLaunchQueue } from "./jira.js";
 import { JiraPanel } from "./jira/panel.js";
 import { combineLanes } from "./jira/board-lanes.js";
 import { agentsForIssues, indexIssueAgents, jiraReceiptUrl } from "./jira/issue-agents.js";
-import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
+import { DragScroll, WheelScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
 import { machineOf, reconcileArchive, rememberResume, resumeArgs } from "./archive.js";
 
 const ICONS = "mods/workspace-chrome";
@@ -37,7 +37,7 @@ const viewTabs = () => {
 
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.39";
+const BUILD = "0.1.40";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -232,6 +232,7 @@ export default class Board extends View {
     this.drag = null;
     this.over = null;      // where a drag would land: { col, index } or { task }
     this.columnScrolls = new Map();
+    this.wheel = new WheelScroll();
     this.jiraColumns = new Map(); // Jira lanes with no saved local column yet
     if (!config.overlay && find(layout(), "jammaloo-view")) {
       this.jira = new JiraPanel({ jammalooView: true }, cx);
@@ -1497,6 +1498,11 @@ export default class Board extends View {
       .child(h_flex().pl(10).child(more("prs-less", "less", "Back to the newest of each repository", () => { this.pickAgent = null; })));
   }
 
+  wheelScroll(e, cx, column) {
+    this.wheel.scroll(e, cx, this.viewZoom ?? 1,
+      (delta) => this.scrollTo((this.scrollX ?? 0) + delta), column);
+  }
+
   maxScroll() {
     return Math.max(0, this.cols.length * COL_STRIDE + COL_GAP - (this.viewW ?? 0));
   }
@@ -1902,6 +1908,8 @@ export default class Board extends View {
       .child(div().flex_1()).child(this.columnButtons(t, col));
     const menu = this.columnMenu(t, col), draft = this.columnDraft(t, col);
     const bodyTarget = { col: col.id, index: col.items.length };
+    const scroll = this.columnScrolls.get(col.id);
+    const wheel = (e, cx) => this.wheelScroll(e, cx, scroll);
     const body = v_flex().id(`cb-${col.id}`).flex_1().min_h(0).overflow_y_scroll()
       .on_size_change((_size, cx) => {
         if (this.columnScrolls.has(col.id)) return;
@@ -1911,10 +1919,12 @@ export default class Board extends View {
       .on_mouse_move((_e, cx) => this.track(this.drag ? bodyTarget : null, cx))
       .on_mouse_up("left", (_e, cx) => { if (this.drag) this.endDrag(bodyTarget, cx); });
     return v_flex().id(`col-${col.id}`).w(COL_W).flex_none().min_h(0).on_mouse_down("left", (_e, cx) => this.pickColumn(col, cx))
+      .on_scroll_wheel(wheel)
       .child(header)
       .when(!!menu, (el) => el.child(menu))
-      .child(body.when(this.columnScrolls.has(col.id), (el) => this.columnScrolls.get(col.id).attach(el, div()))
-        .when(!!draft, (el) => el.child(draft)).child(this.columnCards(t, col, now)));
+      .child(body.when(!!scroll, (el) => scroll.attach(el, div()))
+        .child(v_flex().w_full().min_h_full().flex_none().on_scroll_wheel(wheel)
+          .when(!!draft, (el) => el.child(draft)).child(this.columnCards(t, col, now))));
   }
 
   archivedAgent(t, { r, st }) {
@@ -2234,7 +2244,7 @@ export default class Board extends View {
         .p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface).opacity(0.9).text_size(13).text_color(t.foreground).child(this.press.title)
       : null;
     const s = this.store;
-    return v_flex().id("root").size_full().relative().bg(t.canvas).text_color(t.foreground)
+    return v_flex().id(inOverlay ? "board-popup" : "board-layout").size_full().relative().bg(t.canvas).text_color(t.foreground)
       .track_focus(this.focus)
       .key_context("JammalooBoard")
       .on_key_down((e, cx) => this.key(e, cx))
@@ -2265,8 +2275,6 @@ export default class Board extends View {
       .when(!this.archiveView && !!this.spaceChips(t), (el) => el.child(this.spaceChips(t)))
       .when(!!s.error || s.readOnly, (el) => el.child(div().px(14).py(6).bg(alpha(t.blocked, "22")).text_size(12).text_color(t.blocked)
         .child(s.error ?? "This board was made by a newer Jammaloo Board; it is shown read-only.")))
-      // Sideways scrolling is ours: only a swipe's horizontal part (or shift + wheel) moves the board,
-      // so a vertical swipe that reaches a column's end never turns into a sideways scroll.
       .when(!!this.archiveView, (el) => el.child(this.archivePanel(t)))
       .when(!this.archiveView && !!snapshot, (el) => el.child(this.combinedView(cx, t, snapshot, now, ghost)))
       .when(!this.archiveView && !snapshot, (el) => el.child(div().id("cols-view").flex_1().min_h(0).w_full().relative().overflow_hidden()
@@ -2277,10 +2285,7 @@ export default class Board extends View {
           cx.notify();
         })
         .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
-        .on_scroll_wheel((e, cx) => {
-          const dx = e.modifiers?.shift && !e.delta.x ? e.delta.y : e.delta.x;
-          if (dx && this.scrollTo((this.scrollX ?? 0) - dx)) cx.notify();
-        })
+        .on_scroll_wheel((e, cx) => this.wheelScroll(e, cx))
         .child(h_flex().id("cols").absolute().top(0).bottom(0).left(-(this.scrollX ?? 0)).p(COL_GAP).gap(COL_GAP).items_stretch()
           .children(cols.map((c) => this.column(t, c, now))))
         .when(!!ghost, (el) => el.child(ghost))))

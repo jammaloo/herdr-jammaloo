@@ -4,7 +4,7 @@ import { v_flex as v_flex4, h_flex as h_flex4, InputState as InputState3, Input 
 import * as herdr from "herdr";
 // Vendored from CiprianSpiridon/herdr-mission-control at 594284673251bf085d2395b301868147de6e7ca3.
 import { handoffLaunch } from "./handoff.js";
-import { DragScroll, edgeStep, SCROLL_TICK } from "../drag-scroll.js";
+import { DragScroll, WheelScroll, edgeStep, SCROLL_TICK } from "../drag-scroll.js";
 import { laneDrop, moveLane, orderLanes } from "./lane-order.js";
 
 // src/shared/config.js
@@ -2132,6 +2132,7 @@ var IssueBoardState = class {
     this.horizontal = new DragScroll("x", ScrollHandle.new());
     this.stacked = new DragScroll("y", ScrollHandle.new());
     this.laneScrolls = new Map();
+    this.wheel = new WheelScroll();
     this.onChange = onChange;
     this.closed = false;
     this.search = createSearch("Search Jira issues", (value, cx) => {
@@ -2175,6 +2176,11 @@ var IssueBoardState = class {
       x: e.local_position.x / zoom, y: e.local_position.y / zoom,
       w: e.bounds.width / zoom, h: e.bounds.height / zoom,
     };
+  }
+  wheelScroll(e, cx, lane) {
+    const zoom = Number(herdr.settings().zoom) || 1;
+    const vertical = this.narrow ? this.stacked : lane;
+    this.wheel.scroll(e, cx, zoom, this.narrow ? null : (delta) => this.horizontal.step(delta), vertical);
   }
   resetLane(col) {
     if (this.narrow) return;
@@ -2464,18 +2470,23 @@ function renderIssueBoard(props2) {
     const allowed = targetIds.has(lane.id), hovered = state.hoverLane === lane.id;
     const marker = columnDrag?.destination?.id === lane.id ? columnDrag.destination : null;
     const rows = lane.rows, scroller = state.laneScrolls.get(lane.id)?.scroll;
-    let content = v_flex3().id(id2 + "-cards-" + lane.id).gap(8).min_w(0);
-    if (!narrow) {
-      content = content.flex_1().min_h(0).overflow_y_scrollbar();
-      if (scroller) content = scroller.attach(content, div3());
-    }
+    const wheel = (e, cx) => state.wheelScroll(e, cx, scroller);
+    let content = v_flex3().gap(8).min_w(0);
     const localCol = lane.local, draft = local.draft(localCol), menu = local.menu(localCol);
     const target = { col: localCol.id, index: localCol.items.length };
     content = content.when(!!draft, (el) => el.child(draft))
       .children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
       .child(local.cards(localCol, rows.length > 0))
       .when(allowed && !rows.length && !localCol.items.length, (el) => el.child(div3().p(13).text_size(11).text_color(t.dim).child("Drop to move to " + lane.statusName)));
+    if (!narrow) {
+      // The wheel handler must be a child of the native scroller: a handler on
+      // the scroller itself runs after its native wheel handling.
+      const viewport = v_flex3().id(id2 + "-cards-" + lane.id).flex_1().min_h(0).overflow_y_scrollbar();
+      content = viewport.when(!!scroller, (el) => scroller.attach(el, div3()))
+        .child(content.w_full().min_h_full().flex_none().on_scroll_wheel(wheel));
+    }
     return v_flex3().id(id2 + "-column-" + lane.id).relative().min_w(narrow ? 0 : 270).max_w(narrow ? 460 : 360).gap(9)
+      .on_scroll_wheel(wheel)
       .rounded(6).border(1).border_color(allowed ? t.accent : "#00000000").when(allowed && hovered, (el) => el.bg(t.selected))
       .on_hover((inside, eventCx) => {
         if (inside) state.hoverLane = lane.id;
@@ -2517,9 +2528,12 @@ function renderIssueBoard(props2) {
           : (marker.after ? line.right(0) : line.left(0)).top(0).bottom(0).w(2));
       });
   };
+  const wheel = (e, cx) => state.wheelScroll(e, cx);
   const body = narrow
-      ? state.stacked.attach(v_flex3().id(id2 + "-stacked").size_full().overflow_y_scrollbar().gap(STACK_GAP), div3()).children(lanes.map(column))
-      : state.horizontal.attach(h_flex3().id(id2 + "-columns").size_full().items_start().overflow_x_scroll().gap(LANE_GAP), div3()).children(lanes.map(column));
+    ? state.stacked.attach(v_flex3().id(id2 + "-stacked").size_full().overflow_y_scrollbar(), div3())
+      .child(v_flex3().w_full().min_h_full().flex_none().gap(STACK_GAP).on_scroll_wheel(wheel).children(lanes.map(column)))
+    : state.horizontal.attach(h_flex3().id(id2 + "-columns").size_full().overflow_x_scroll(), div3())
+      .child(h_flex3().min_w_full().h_full().flex_none().items_start().gap(LANE_GAP).on_scroll_wheel(wheel).children(lanes.map(column)));
   // Reuse the footer so starting a drag doesn't move the bottom of the drop area.
   const moveHint = columnDrag ? "Drop to reorder columns · Jira status stays unchanged" : props2.moving ? "Updating Jira status…" : drag && !drag.failed
     ? drag.targets === null ? "Checking Jira workflow…" : drag.targets.length ? "Drop onto a highlighted status." : "No available moves without additional fields."

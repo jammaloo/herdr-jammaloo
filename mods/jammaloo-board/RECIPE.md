@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.39` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.40` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -36,6 +36,11 @@ One full-size view on `canvas`, top to bottom:
   the selected column (or the one a moved task lands in) scrolls fully into
   view, with 10px to spare; a click doesn't scroll (the board would jump
   under the mouse as a drag starts).
+  A vertical swipe scrolls the lane under the pointer; a horizontal swipe or
+  Shift+wheel scrolls the board. Small sideways or vertical drift during the
+  same swipe is ignored, even at a scroll limit. If all the cards in a lane
+  fit, vertical movement there is ignored and does not lock out sideways
+  scrolling.
   - **Column header** (32px): name (12px medium `muted`, `foreground` on the
     selected column; a long one is cut), task count (11px `dim`), then "⋯"
     (column menu) and "+" (new task). The Done column also has "Clear" while
@@ -526,6 +531,9 @@ reload again.
   column. The task lands in that column; the left edge scrolls back.
   In a tall column, hold at the bottom or top and release in a newly visible
   gap. The task lands in that gap, not at the end of the column.
+- A mostly vertical swipe in a lane scrolls only that lane, even at its top
+  or bottom. A mostly horizontal swipe over the same cards scrolls only the
+  board. A new swipe can change direction. Check with Jira enabled and disabled.
 - Launch opens a named tab in the chosen space with the agent running, its row
   on the card, and Herdr showing it.
 - A Jira agent launch adds the agent beneath the ticket, with any associated
