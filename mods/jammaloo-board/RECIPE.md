@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.40` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.41` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 

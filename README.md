@@ -1,36 +1,33 @@
 # herdr-jammaloo
 
-My setup for the [Herdr app](https://herdr.dev): a Kanban board where your
-tasks hold the coding agents you start for them, packaged as a layout plus
+My setup for the [Herdr app](https://herdr.dev): a coding-agent workspace with
+a task board, Jira lanes, agent status and alerts, packaged as a layout plus
 small mods. Each mod works on its own.
 
 Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle](https://github.com/martinkozle).
 The Board's optional Jira integration is adapted from [Herdr Mission Control](https://github.com/CiprianSpiridon/herdr-mission-control)
 ([upstream source](https://github.com/CiprianSpiridon/herdr-mission-control/tree/594284673251bf085d2395b301868147de6e7ca3/mission-control-jira)).
 
-![Jammaloo Board with demo tasks](preview.png)
+![Jammaloo Board with demo tasks, agents, PR links and cache status](preview.png)
 
-- **Jammaloo Board** (`mods/jammaloo-board`): your own columns and tasks; each
-  task holds its agents with their Herdr status, a Claude prompt-cache
-  countdown and the PR and Jira links they printed; an Inbox of agents not on a task
-  yet; drag and drop; launch an agent from a task (in a new git worktree by
-  default) or resume an ended Claude or Codex one, here or on another
-  machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
-  Archiving stops agents whose Claude or Codex session can be resumed.
-  Restore reopens those sessions in their original folders. If no resumable
-  session can be saved, the terminal stays running and Board tells you why.
-- **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**,
-  and **Agent Status**, plus a settings cog for showing and hiding tabs or
-  enabling Jira inside Board. The Agents sidebar can mark idle agents unread
-  and pin agents; clicking an agent returns to its terminal. `cmd-alt-1`
-  through `cmd-alt-9` select agents in sidebar order. The right sidebar offers
-  Changes, not Files.
+- **Jammaloo Board** (`mods/jammaloo-board`): local tasks and optional Jira
+  tickets in one board, with task agents, status, Claude cache countdowns,
+  pull-request links, filtering, keyboard controls, undo/redo and an archive.
+  New agents start in a git worktree by default; ended Claude and Codex agents
+  can be resumed. Archiving saves resumable sessions before stopping terminals,
+  hides archived agents from the sidebar and Agent Status, and restores sessions
+  to their previous folders. Unsaved or unavailable sessions are left running
+  with an explanation.
+- **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board** and
+  **Agent Status** views, with settings to show or hide tabs and enable Jira in
+  Board. The Agents sidebar supports unread markers and pinned agents; clicking
+  an agent returns to its terminal. `cmd-alt-1` through `cmd-alt-9` select
+  agents in sidebar order. The right sidebar shows Changes rather than Files.
 - **Better Alerts** (`mods/better-alerts`): desktop alerts when an agent needs
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.40`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
-Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
+Status: `0.1.41`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 
 ## Use the whole setup
 
@@ -44,15 +41,16 @@ When updating the keys, replace the old global binding and remove the earlier
 
 ### Jira (optional)
 
-**Jira in Board** is on by default in the view strip's settings cog. In
-**Board**, open **Set up** to add a Jira Cloud connection and bind a space's
-repository to a project or JQL filter. Jira needs `node` (22 or newer) on
-Herdr's PATH. Existing Mission Control Jira settings are reused.
+**Jira in Board** is on by default in the view strip's settings cog. Jira is
+merged into **Board** rather than shown as a separate view. Open **Set up** to
+add a Jira Cloud connection and bind a space's repository to a project or JQL
+filter. Jira needs `node` (22 or newer) on Herdr's PATH. Existing Mission
+Control Jira settings are reused.
 
-Jira tickets and local tasks share a lane when their column names match.
-Use **+ Task** or a lane's **+** to create a local task. Moving a local task
-never updates Jira. The Inbox and unmatched local columns stay on the Board.
-Switch off **Jira in Board** to return to the local-only view.
+Jira tickets and local tasks share a lane when their column names match, while
+keeping distinct card styles. Use **+ Task** or a lane's **+** to create a local
+task; moving it never updates Jira. The Inbox and unmatched local columns stay
+on the Board. Switch off **Jira in Board** for a local-only board.
 
 The Jira issue's agent button launches into the issue's space and opens the
 agent in Terminals. The ticket shows its agents, their status and location,
@@ -66,9 +64,11 @@ with no tickets appear while you drag. This requires a Jira API connection
 with transition permission. CLI and MCP connections are read-only. If a move
 requires extra fields, open the issue in Jira.
 
-While dragging, hold near an edge to scroll. Side edges
-reveal more columns; the top and bottom scroll the column under the pointer
-(or the stacked Jira list in a narrow window).
+While dragging, hold near an edge to scroll. Side edges reveal more columns;
+the top and bottom scroll the column under the pointer (or the stacked Jira
+list in a narrow window). Wheel gestures lock to one axis: vertical movement
+scrolls the lane under the pointer, horizontal movement scrolls the board, and
+vertical movement over a lane with no overflow is ignored.
 
 Drag a Jira column by its header to reorder the columns. Herdr remembers
 the order; this doesn't change any Jira statuses.
@@ -119,10 +119,11 @@ runs `herdr-app check`. Bump `BUILD` in `main.js` on every change; the board's
 header shows which build is running. Render errors only show in the window, so
 look at it (`herdr-app shot`).
 
-## Later
+## Current limits
 
-- Focus: the picked agent's terminal beside the board (left or right, your
-  choice), to answer it without flipping away. Optional.
-- Add cache-warmth sorting and task names to the Agents sidebar.
-- Resume for OpenCode; a cache countdown for Codex and OpenCode, if they ever
-  state their cache lifetime.
+- Claude cache countdowns use Claude's reported cache lifetime; other agent
+  runtimes do not expose an equivalent countdown.
+- Cross-machine Claude cache and session resume remain untested. Cross-machine
+  Codex resume works.
+- Jira status updates require an API connection with transition permission;
+  CLI and MCP profiles are read-only.
