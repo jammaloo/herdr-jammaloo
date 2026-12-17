@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, theme, run } from "herdr";
+import { agents, terminals, theme, run, shared } from "herdr";
 
 const LANES = [["blocked", "Needs you"], ["working", "Working"], ["done", "Done"], ["idle", "Idle"]];
 
@@ -24,10 +24,20 @@ function agentLanes() {
       else children.set(terminal.parent, [terminal]);
     }
   }
+  const archived = new Set(shared("jammaloo.archivedTasks") ?? []);
+  const hidden = (terminal) => {
+    if (!archived.size) return false;
+    for (let t = terminal; t; t = raw.get(t.parent)) {
+      const task = t.labels?.["jammaloo.task"];
+      if (task) return archived.has(task);
+    }
+    return false;
+  };
   const queue = [];
   const seen = new Set();
   for (const a of agents()) {
     const terminal = raw.get(a.address);
+    if (hidden(terminal)) continue;
     const card = {
       address: a.address, pane: a.pane, program: a.program, space: a.space_name,
       title: a.pane_name || a.title || a.tab_name || a.program.name,
@@ -42,7 +52,7 @@ function agentLanes() {
   for (let i = 0; i < queue.length; i++) {
     const owner = queue[i];
     for (const child of children.get(owner.address) ?? []) {
-      if (seen.has(child.address)) continue;
+      if (seen.has(child.address) || hidden(child)) continue;
       seen.add(child.address);
       const card = {
         address: child.address, pane: null, program: child.program, space: owner.space,

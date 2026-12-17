@@ -1,5 +1,5 @@
 // The board file: load, migrate, save with optimistic concurrency, watch.
-import { appHome, readTextFile, writeTextFile, exec } from "herdr";
+import { appHome, readTextFile, writeTextFile, exec, checking, shared, setShared } from "herdr";
 
 export const SCHEMA = 1;
 export const DIR = () => `${appHome()}/jammaloo`;
@@ -9,6 +9,15 @@ export const FILE = () => `${DIR()}/board.json`;
 export const BACKUPS = () => `${DIR()}/backups`;
 const KEEP = 50;
 const UNDO = 50; // undo steps kept in memory (this window only)
+const ARCHIVED_TASKS = "jammaloo.archivedTasks";
+
+// The agent views match these task IDs against live terminal labels, never historical addresses.
+function publishArchive(board) {
+  if (checking()) return;
+  const previous = shared(ARCHIVED_TASKS) ?? [];
+  const next = board.archive.map((task) => task.id);
+  if (previous.length !== next.length || next.some((id, i) => id !== previous[i])) setShared(ARCHIVED_TASKS, next);
+}
 
 const DEFAULT_COLUMNS = [
   ["todo", "To do"], ["doing", "In progress"], ["review", "Review"],
@@ -44,7 +53,11 @@ export class Store {
     const text = await readTextFile(FILE());
     if (text === this.text && text !== null) return false;
     this.text = text;
-    if (text === null) { this.board = emptyBoard(); return true; }
+    if (text === null) {
+      this.board = emptyBoard();
+      publishArchive(this.board);
+      return true;
+    }
     try {
       const b = JSON.parse(text);
       if ((b.schema ?? 0) > SCHEMA) { this.readOnly = true; this.board = b; return true; }
@@ -52,6 +65,7 @@ export class Store {
       // A good read ends a read-only spell that a bad one (a hand edit half saved) started.
       this.error = null;
       this.readOnly = false;
+      publishArchive(this.board);
     } catch (e) {
       this.error = `board.json is not valid JSON: ${e.message}`;
       this.readOnly = true;
@@ -65,15 +79,16 @@ export class Store {
   async change(fn, { auto = false } = {}) {
     if (this.readOnly || this.demo) return; // demo: a screenshot board, never saved
     for (let attempt = 0; attempt < 3; attempt++) {
-      const next = JSON.parse(JSON.stringify(this.board));
+      const from = this.board, before = this.text;
+      const next = JSON.parse(JSON.stringify(from));
       fn(next);
       const text = JSON.stringify(next, null, 1);
       try {
-        if (this.text === null) await exec("mkdir", ["-p", DIR()]);
-        const before = this.text;
+        if (before === null) await exec("mkdir", ["-p", DIR()]);
         await writeTextFile(FILE(), text, before);
         this.board = next;
         this.text = text;
+        publishArchive(next);
         if (before && auto) {
           const redo = (x) => { try { const b = JSON.parse(x); fn(b); return JSON.stringify(b, null, 1); } catch (_e) { return x; } };
           for (const h of [...this.history, ...this.future]) { h.before = redo(h.before); h.after = redo(h.after); }
@@ -88,7 +103,7 @@ export class Store {
           this.future = [];
           await this.backup(before);
         }
-        return;
+        return { from, to: next };
       } catch (e) {
         this.text = undefined; // force a reload
         await this.load();
@@ -119,6 +134,7 @@ export class Store {
     } catch (_e) { this.history = []; this.future = []; await this.load(); return "changed"; }
     this.text = last[want];
     this.board = migrate(JSON.parse(last[want]));
+    publishArchive(this.board);
     to.push(last);
     await this.backup(last[have]);
     return { from: was, to: this.board };

@@ -230,12 +230,29 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
-    this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
-    this.migratePins(all);
+    let all = terminals();
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(list, now);
+    this.migratePins(all);
+    const archived = new Set(shared("jammaloo.archivedTasks") ?? []);
+    const hidden = new Set();
+    if (archived.size) {
+      const byAddress = new Map(all.map((terminal) => [terminal.address, terminal]));
+      // A helper inherits the nearest task assignment, unless it belongs to a task of its own.
+      all = all.filter((term) => {
+        for (let t = term; t; t = byAddress.get(t.parent)) {
+          const task = t.labels?.["jammaloo.task"];
+          if (!task) continue;
+          if (!archived.has(task)) return true;
+          hidden.add(term.address);
+          return false;
+        }
+        return true;
+      });
+      if (hidden.size) list = list.filter((a) => !hidden.has(a.address));
+    }
+    this.listed = new Map(list.map((a) => [a.address, a.status]));
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
@@ -290,7 +307,7 @@ export default class Agents extends View {
     // agent's own title, never an automatic tab number unless two rows would
     // otherwise read the same.
     // Read the pane snapshot once: every host read copies the whole list into JS.
-    const leads = leadPanes(panes());
+    const leads = leadPanes(hidden.size ? panes().filter((p) => !hidden.has(p.terminal)) : panes());
     const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
     const labels = new Map(list.map(a => {
       const tab = tabs.get(a.tab);

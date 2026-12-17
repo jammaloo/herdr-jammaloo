@@ -16,6 +16,9 @@ The Board's optional Jira integration is adapted from [Herdr Mission Control](ht
   yet; drag and drop; launch an agent from a task (in a new git worktree by
   default) or resume an ended Claude or Codex one, here or on another
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
+  Archiving stops agents whose Claude or Codex session can be resumed.
+  Restore reopens those sessions in their original folders. If no resumable
+  session can be saved, the terminal stays running and Board tells you why.
 - **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**,
   and **Agent Status**, plus a settings cog for showing and hiding tabs or
   enabling Jira inside Board. The Agents sidebar can mark idle agents unread
@@ -26,7 +29,7 @@ The Board's optional Jira integration is adapted from [Herdr Mission Control](ht
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.38`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.39`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup

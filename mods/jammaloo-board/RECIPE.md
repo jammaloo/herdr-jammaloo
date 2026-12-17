@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.38` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.39` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -138,17 +138,23 @@ One full-size view on `canvas`, top to bottom:
   letter works while the menu is open). Deleting a column that holds tasks,
   or the last column, is refused. A new column's name field: Esc (or an
   empty name) removes the column again.
-- **Archive** (`x`, or ⋯): the task leaves the board into the file's archive.
+- **Archive** (`x`, or ⋯): saves the task to the archive and stops its assigned
+  terminals after saving their Claude or Codex session and folder. If a session
+  cannot be resumed or a machine is offline, the terminal is left alone and Board
+  shows why. Agents still running on archived tasks stay hidden from the sidebar,
+  Agent Status, and the Inbox. Clear and Delete follow the same rules.
   **Delete** (`d`, or ⋯) asks first, then also moves it there, marked
   `deleted` (dropped after 30 days). **Clear** archives everything in Done
   (asks, with the count). **Done** is the column with id `done`, else one
   named "Done"; with neither, `space`, `X` and Clear say so instead.
 - **Archive view** ("Archive" in the header, or `A`): replaces the columns
-  with a 640px list of archived and deleted tasks, newest first (title; when,
-  from which column, agents, the notes' first line), through the filter.
-  `j` `k` select, `r`/`enter` or "Restore" puts one back at the end of its
-  column (the first column if that's gone), `esc` closes. Its agents' labels
-  were never cleared, so live ones rejoin it.
+  with a 640px list of archived and deleted tasks, newest first, through the
+  filter. Each task shows its agents by name and status; click a running
+  agent to open its terminal. `j` `k` select, `r`/`enter` or "Restore" puts
+  the task back at the end of its column (the first column if that's gone),
+  `esc` closes. Restore reopens the stopped sessions in the background, in
+  their previous folders and on their previous machines. If a resume fails,
+  the task stays restored and its agent row keeps the session for manual Resume.
 - **Waiting time:** a live agent that isn't working shows how long it has
   waited, as plain words after its space (never a pill, so it isn't read as
   the cache badge): "· waiting 6m" (needs you, in the blocked color, or done
@@ -180,7 +186,9 @@ One full-size view on `canvas`, top to bottom:
   window opened). The board's own saves (agents rejoining, sessions and PR
   links recorded) aren't steps: they are replayed onto the undo history so
   undo keeps them. If the file changed elsewhere since, undo stops and says
-  so (backups remain). Terminal labels follow the undo. **Redo** ("↷ Redo",
+  so (backups remain). Undo or redo that moves a task into or out of the
+  archive stops or reopens its sessions, just like Archive or Restore.
+  **Redo** ("↷ Redo",
   `U` or `ctrl-r`) puts an undone step back, under the same rule; a new
   change drops what's left to redo. After either, the board has the keyboard
   and a task the step moved (or brought back) is selected.
@@ -406,6 +414,11 @@ reload again.
   card under the mouse down, out from under it, which moved the line, which
   moved the card back: it flickered. It is drawn absolute over the gap, and
   the gaps keep the last drop spot.
+- **Save the session before stopping its terminal.** Use the current task
+  label to check ownership, not a saved terminal address alone. The sidebar
+  and Agent Status still use the label to hide archived terminals that cannot
+  be stopped safely.
+
 - **A bad read must not end in a write.** A parse error sets read-only; a
   good read clears it, and a save whose retry reloads into read-only stops
   (else it wrote the old board over a half-saved hand edit).
@@ -541,6 +554,10 @@ reload again.
 - Enter saves notes; Shift+Enter adds one line break; Esc on changed notes
   asks first.
 - Deleting a non-empty column is refused; Clear empties Done into `archive`.
+- Archive a task with a resumable agent. Its terminal stops, its row remains
+  in Archive, and Restore reopens the same session in its original folder.
+  Undo and redo follow the same lifecycle. Agents without saved sessions stay
+  running and cannot be confused with a different session on restore.
 - Every save adds a file to `jammaloo/backups/`; never more than 50.
 - Editing `board.json` by hand shows on the board without a restart; a
   `schema: 99` board opens read-only and is never written.

@@ -393,11 +393,30 @@ export default class Agents extends View {
     const unread = this.settle(raw, now);
     // A marked idle agent reads as done from here on: its dot, its section, its place.
     let list = raw.map((a) => (a.status === "idle" && unread[a.address] ? { ...a, status: "done", unread: true } : a));
-    this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const all = terminals();
+    let all = terminals();
     this.migratePins(all);
     const shown = focused()?.agent;
     this.track(list, now);
+    const archived = new Set(shared("jammaloo.archivedTasks") ?? []);
+    const suppressed = new Set();
+    if (archived.size) {
+      const byAddress = new Map(all.map((terminal) => [terminal.address, terminal]));
+      // A helper inherits the nearest task assignment, unless it belongs to a task of its own.
+      all = all.filter((term) => {
+        for (let t = term; t; t = byAddress.get(t.parent)) {
+          const task = t.labels?.["jammaloo.task"];
+          if (!task) continue;
+          if (!archived.has(task)) return true;
+          suppressed.add(term.address);
+          return false;
+        }
+        return true;
+      });
+      if (suppressed.size) list = list.filter((a) => !suppressed.has(a.address));
+    }
+    this.listed = new Map(list.map((a) => [a.address, a.status]));
+    const visibleCount = list.length;
+    const needs = sort.id === "priority" ? 0 : list.filter((a) => a.status === "blocked").length;
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
@@ -465,7 +484,7 @@ export default class Agents extends View {
     // agent's own title, never an automatic tab number unless two rows would
     // otherwise read the same.
     // Read the pane snapshot once: every host read copies the whole list into JS.
-    const leads = leadPanes(panes());
+    const leads = leadPanes(suppressed.size ? panes().filter((p) => !suppressed.has(p.terminal)) : panes());
     const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
     const labels = new Map(list.map(a => {
       const tab = tabs.get(a.tab);
@@ -655,7 +674,6 @@ export default class Agents extends View {
       : groups.flatMap((g) => [header(g), ...(isOpen(g) ? g.members.flatMap(withKids) : [])]);
 
     // Sheet-side's heading: "Agents 12", and grouped by space (no "Needs you" group then), how many need you.
-    const needs = byPriority ? 0 : raw.filter((a) => a.status === "blocked").length;
     const heading = h_flex()
       .h(30)
       .flex_none()
@@ -668,7 +686,7 @@ export default class Agents extends View {
       .font_medium()
       .text_color(t.dim)
       .child(h_flex().gap(6).items_center().child("Agents")
-        .when(raw.length > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(raw.length))))
+        .when(visibleCount > 0, (el) => el.child(div().text_color(t.dim).opacity(0.8).child(String(visibleCount))))
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(h_flex()
         .id("ag-sort")
@@ -692,7 +710,7 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
           .tooltip("Older versions and agents inside tmux may not report it.")
-          .child("Agents show up here once they report their status.")),
+          .child(suppressed.size ? "No visible agents." : "Agents show up here once they report their status.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("hover").children(rows))
       .when(collapsed, (el) =>

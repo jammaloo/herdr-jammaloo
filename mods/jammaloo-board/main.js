@@ -3,7 +3,7 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Checkbox, Button, ScrollHandle } from "gpui-base";
-import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, openOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile } from "herdr";
+import { agents, terminals, spaces, panes, machines, theme, settings, run, exec, hc, props, layout, closeOverlay, openOverlay, nextCommand, knownAgents, watchFolder, focused, shared, setShared, readTextFile, checking } from "herdr";
 import { Store, newId, DIR } from "./store.js";
 import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupUrl } from "./cache.js";
 import { Codex } from "./codex.js";
@@ -13,6 +13,7 @@ import { JiraPanel } from "./jira/panel.js";
 import { combineLanes } from "./jira/board-lanes.js";
 import { agentsForIssues, indexIssueAgents, jiraReceiptUrl } from "./jira/issue-agents.js";
 import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
+import { machineOf, reconcileArchive, rememberResume, resumeArgs } from "./archive.js";
 
 const ICONS = "mods/workspace-chrome";
 const COL_W = 280;
@@ -36,7 +37,7 @@ const viewTabs = () => {
 
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.38";
+const BUILD = "0.1.39";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -113,8 +114,6 @@ function spaceTile(t, space, size = 14) {
   return h_flex().size(size).flex_none().rounded(size * 0.28).bg(fill).items_center().justify_center()
     .text_size(size * 0.6).font_bold().text_color("#ffffff").child([...space.name][0]?.toUpperCase() ?? "?");
 }
-
-const machineOf = (addr) => (addr.includes("/") ? addr.split("/")[0] : null);
 
 // Opens a link in the browser on this computer.
 function openUrl(url) {
@@ -209,6 +208,15 @@ export default class Board extends View {
         }
       });
       cx.spawn(() => this.jiraLaunches.drain());
+      // The sidebar and Agent Status need archive visibility even if Board has never been opened.
+      if (!checking()) cx.spawn(async (cx) => {
+        const store = new Store();
+        for (;;) {
+          const watch = watchFolder(DIR()).catch(() => null);
+          await store.load();
+          if (await watch === null) await cx.sleep(5000);
+        }
+      });
       return;
     }
     if (this.role === "view-settings") return;
@@ -366,9 +374,10 @@ export default class Board extends View {
     const terms = new Map(src.terminals().map((x) => [x.address, x]));
     const ags = new Map(src.agents().map((a) => [a.address, a]));
     const back = [];
+    const archived = new Set(this.board.archive.map((task) => task.id));
     for (const t of terms.values()) {
       const lb = t.labels?.["jammaloo.task"];
-      if (t.state !== "live" || t.parent || (lb && this.task(lb))) continue;
+      if (t.state !== "live" || t.parent || (lb && (archived.has(lb) || this.task(lb)))) continue;
       const s = this.sessionOf(t);
       if (!s) continue;
       for (const task of this.board.tasks) {
@@ -470,37 +479,99 @@ export default class Board extends View {
     }, { auto: true });
   }
 
+  sessionChange(cx, action, change) {
+    if (this.sessionAction || DEMO || this.store.readOnly) return;
+    this.sessionAction = action;
+    this.bar = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const changed = await change(cx);
+        if (!changed || changed === "changed") return;
+        const problems = await reconcileArchive(changed, {
+          world: () => ({ terminals: src.terminals(), ready: new Set(machines().filter((m) => m.name && m.layout === "ready").map((m) => m.name)) }),
+          inspect: (address) => this.lookupTerminal(address),
+          refresh: (live, all, ready) => {
+            const claude = this.cache.refresh(live, cx, () => {});
+            const codex = live.filter((term) => term.report?.app === "codex");
+            if (!codex.length) return claude;
+            const hosts = new Set(codex.map((term) => machineOf(term.address)));
+            // Codex matches conversations across agents in the same folder. Include peers on the same machine.
+            const peers = new Map(all.filter((term) => term.report?.app === "codex" && hosts.has(machineOf(term.address))).map((term) => [term.address, term]));
+            for (const term of codex) peers.set(term.address, term);
+            return Promise.all([claude, this.codex.refresh([...peers.values()], ready)]);
+          },
+          session: (term, row) => this.archiveSession(term, row),
+          save: (apply) => this.store.change(apply, { auto: true }),
+          stop: (plan) => this.stopArchivedTerminal(plan),
+          resume: (taskId, row) => this.resumeAgent(taskId, row, cx),
+        });
+        if (problems.length) this.bar = { kind: "note", text: problems.join(" · ") };
+      } catch (e) {
+        this.bar = { kind: "note", text: `Couldn't complete ${action.toLowerCase()}: ${e.message}` };
+      } finally {
+        this.sessionAction = null;
+        cx.notify();
+      }
+    });
+  }
+
+  archiveSession(term, row) {
+    const current = this.sessionOf(term);
+    const app = term.report?.app ?? row?.app;
+    // A new Claude conversation may have an ID before its transcript exists. Don't resume an
+    // older conversation in its place, or discard the running terminal on the promise of resuming.
+    if (!current && app === "claude-code" && this.cache.info(term)?.sid) return null;
+    const session = current?.session ?? (row?.app === app ? row?.session : null);
+    if (!session) return null;
+    return { app, session, cwd: current?.cwd || term.foreground?.cwd || term.cwd || row?.cwd };
+  }
+
+  async stopArchivedTerminal({ taskId, term, row }) {
+    // Recheck the on-disk archive and the core's current owner before taking down a terminal.
+    await this.store.load();
+    if (this.store.readOnly) throw new Error("left running (couldn't verify the saved archive)");
+    if (!this.board.archive.find((t) => t.id === taskId)?.agents.some((r) => r.address === row.address && r.session === row.session && r.parked)) return;
+    const actual = await this.lookupTerminal(term.address);
+    if (!actual) return;
+    if (actual.state !== "live") return;
+    if (actual.labels?.["jammaloo.task"] !== taskId || actual.created_ms !== term.created_ms) return;
+    const stopped = await hc(["kill", term.address]);
+    if (stopped.code !== 0) throw new Error(stopped.stderr.trim() || "couldn't stop the terminal");
+  }
+
   // Archives a task, or deletes it: both go to the archive (the Archive view restores them); deleted ones
   // are marked and dropped after 30 days.
   shelve(task, cx, deleted = false) {
     const now = Date.now();
-    this.change((b) => {
+    this.sessionChange(cx, "Archiving", () => this.store.change((b) => {
       const tk = b.tasks.find((x) => x.id === task.id);
       if (!tk) return;
       b.tasks = b.tasks.filter((x) => x.id !== task.id);
       b.archive.push({ ...tk, archived: now, ...(deleted ? { deleted: now } : {}) });
       b.archive = b.archive.filter((x) => !x.deleted || now - x.deleted < 30 * 86400000);
-    }, cx);
+    }));
   }
 
   restore(id, cx) {
-    this.change((b) => {
+    const now = Date.now();
+    this.sessionChange(cx, "Restoring", () => this.store.change((b) => {
       let i = b.archive.length - 1;
       while (i >= 0 && b.archive[i].id !== id) i--;
       if (i < 0) return;
       const [x] = b.archive.splice(i, 1);
       delete x.archived; delete x.deleted;
       if (!b.columns.some((c) => c.id === x.column)) x.column = b.columns[0].id;
-      x.updated = Date.now();
+      x.updated = now;
       b.tasks.push(x);
-    }, cx);
+    }));
   }
 
   // Undoes this window's last change to the board. Terminal labels follow, or the 30s rejoin would
   // put an agent back where the undo took it from.
   // The board keeps the keyboard, and a task the step moved (or brought back) is selected.
   undo(cx, redo = false) {
-    cx.spawn(async (cx) => {
+    this.sessionChange(cx, redo ? "Redoing" : "Undoing", async (cx) => {
       const r = await (redo ? this.store.redo() : this.store.undo());
       this.focus.focus();
       const word = redo ? "redo" : "undo";
@@ -515,9 +586,15 @@ export default class Board extends View {
       const owner = (b) => { const m = new Map(); for (const t of b.tasks) for (const a of t.agents) m.set(a.address, t.id); return m; };
       const was = owner(r.from);
       const now = owner(r.to);
-      const live = new Set(src.terminals().map((x) => x.address));
-      for (const addr of new Set([...was.keys(), ...now.keys()])) if (was.get(addr) !== now.get(addr) && live.has(addr)) this.label(addr, now.get(addr) ?? null);
-      cx.notify();
+      const fromArchive = new Set(r.from.archive.map((t) => t.id));
+      const toArchive = new Set(r.to.archive.map((t) => t.id));
+      // Moving a task between the board and archive never changes its agent ownership.
+      for (const term of src.terminals()) {
+        const from = was.get(term.address), to = now.get(term.address);
+        if (from === to || (!from && fromArchive.has(to)) || (!to && toArchive.has(from))) continue;
+        this.label(term.address, to ?? null);
+      }
+      return r;
     });
   }
 
@@ -543,46 +620,70 @@ export default class Board extends View {
     cx.notify();
   }
 
-  // Starts an ended agent again with its conversation, in its folder: `claude --resume <session>` or
-  // `codex resume <session>`.
+  // Manual resume focuses the reopened terminal. Restoring a task opens all its parked sessions in the background.
   async revive(taskId, row, cx) {
     if (DEMO) { this.bar = { kind: "note", text: "Demo mode: nothing is started." }; cx.notify(); return; }
-    // A second click while the first resume is still starting would open a second agent on the conversation.
-    const key = `${taskId}|${row.session}`;
-    this.reviving ??= new Set();
-    if (this.reviving.has(key)) return;
-    this.reviving.add(key);
-    try { await this.reviveNow(taskId, row, cx); } finally { this.reviving.delete(key); }
-  }
-
-  async reviveNow(taskId, row, cx) {
-    const task = this.task(taskId);
-    // The conversation lives on the machine the agent ran on: resume there, never on another machine.
-    const m = machineOf(row.address);
-    const here = src.spaces().filter((s) => (s.machine ?? null) === m);
-    const space = here.find((s) => s.id === (row.space ?? task?.space)) ?? here.find((s) => s.active) ?? here[0];
-    if (!task || !row.session) return;
-    if (!space) { this.bar = { kind: "note", text: `Couldn't resume: no space open on ${m ?? "this computer"}` }; cx.notify(); return; }
+    if (this.sessionAction) return;
     try {
-      const argv = row.app === "codex" ? ["codex", "resume", row.session] : ["claude", "--resume", row.session];
-      const args = { space: space.id, name: row.name, argv };
-      if (row.cwd) args.folder = row.cwd;
-      const r = await exec("herdr-app", ["do", "tab.new", JSON.stringify(args)]);
-      const out = JSON.parse(r.stdout || "{}");
-      if (r.code !== 0 || !out.terminal) throw new Error(out.error ?? (r.stderr || "no terminal"));
-      await hc(["label", out.terminal, `jammaloo.task=${taskId}`]);
-      await this.store.change((b) => {
-        const x = b.tasks.find((t) => t.id === taskId)?.agents.find((a) => a.address === row.address && a.session === row.session);
-        if (x) { x.address = out.terminal; x.space = space.id; x.started = Date.now(); }
-      });
+      const terminal = await this.resumeAgent(taskId, row, cx);
+      if (!terminal) return;
       this.press = this.drag = this.over = null;
-      run("pane.focus", { terminal: out.terminal });
+      run("pane.focus", { terminal });
       if (props()?.overlay) closeOverlay(props().overlay);
       else flip("main", false);
     } catch (e) {
-      this.bar = { kind: "note", text: `Couldn't resume: ${e?.message ?? e}` };
+      this.bar = { kind: "note", text: `Couldn't resume: ${e.message}` };
     }
     cx.notify();
+  }
+
+  async resumeAgent(taskId, row, cx) {
+    // Keyed by machine and conversation, not by the old terminal address.
+    const m = machineOf(row.address), key = JSON.stringify([m, row.app, row.session]);
+    this.reviving ??= new Map();
+    if (this.reviving.has(key)) return this.reviving.get(key);
+    const resume = this.openSession(taskId, row, m, cx);
+    this.reviving.set(key, resume);
+    try { return await resume; } finally { this.reviving.delete(key); }
+  }
+
+  async lookupTerminal(address) {
+    const lookup = await hc(["get", address, "--json"]);
+    if (lookup.code === 0) {
+      const term = JSON.parse(lookup.stdout);
+      return { ...term, address, report: term.status };
+    }
+    const error = JSON.parse(lookup.stdout || lookup.stderr || "{}").error;
+    if (error?.kind === "not_found") return null;
+    throw new Error(error?.message || "couldn't check the original terminal");
+  }
+
+  async openSession(taskId, row, machine, cx) {
+    const task = this.task(taskId), argv = resumeArgs(row);
+    if (!task?.agents.some((a) => a.address === row.address && a.session === row.session) || !argv) return;
+    if (machine && !machines().some((m) => m.name === machine && m.layout === "ready")) throw new Error(`${machine} is offline; use Resume once it reconnects`);
+    // If stopping failed or the archive was interrupted, do not open a second copy of the conversation.
+    const term = await this.lookupTerminal(row.address);
+    if (term?.state === "live") {
+      const owner = term.labels?.["jammaloo.task"];
+      if (owner === taskId && row.parked) return row.address;
+      if (owner && owner !== taskId) throw new Error("the terminal is assigned to another task");
+    }
+    const here = src.spaces().filter((s) => (s.machine ?? null) === machine);
+    const space = here.find((s) => s.id === (row.space ?? task.space)) ?? here.find((s) => s.active) ?? here[0];
+    const args = { argv, focus: false, ...(row.cwd ? { folder: row.cwd } : {}) };
+    if (space) Object.assign(args, { space: space.id, name: row.name });
+    else Object.assign(args, { machine: machine ?? "", tab: row.name });
+    const result = await exec("herdr-app", ["do", space ? "tab.new" : "space.new", JSON.stringify(args)]);
+    const out = JSON.parse(result.stdout || "{}");
+    if (result.code !== 0 || !out.terminal) throw new Error(out.error ?? (result.stderr || "couldn't open a terminal"));
+    const labeled = await hc(["label", out.terminal, `jammaloo.task=${taskId}`]);
+    if (labeled.code !== 0) throw new Error(labeled.stderr.trim() || "couldn't attach the reopened terminal");
+    const current = { address: out.terminal, space: space?.id ?? out.space, started: Date.now() };
+    const saved = await this.store.change((b) => rememberResume(b, taskId, row, current), { auto: true });
+    if (!saved) throw new Error("opened the session but couldn't save its terminal on the task");
+    cx.notify();
+    return out.terminal;
   }
 
   // Takes an agent row off a task. The terminal's label is cleared only while it still points at this task:
@@ -647,7 +748,10 @@ export default class Board extends View {
   shown(terms, ags, issues) {
     const claimed = new Set();
     for (const t of this.board.tasks) for (const r of t.agents) if (this.rowState(t, r, terms, ags).state !== "ended") claimed.add(r.address);
-    const inbox = [...ags.values()].filter((a) => !claimed.has(a.address) && !terms.get(a.address)?.parent);
+    const inbox = [...ags.values()].filter((a) => {
+      const term = terms.get(a.address);
+      return !claimed.has(a.address) && !term?.parent && !this.archivedTaskIds.has(term?.labels?.["jammaloo.task"]);
+    });
     this.inboxAll = inbox; // before any filter: the space chips count from it
     const f = this.filter;
     const sf = this.spaceFilter;
@@ -1238,14 +1342,15 @@ export default class Board extends View {
   }
 
   clearDone(eligible, cx) {
-    this.change((b) => {
-      const now = Date.now(), kept = [];
+    const now = Date.now();
+    this.sessionChange(cx, "Archiving Done", () => this.store.change((b) => {
+      const kept = [];
       for (const task of b.tasks) {
         if (eligible(task)) b.archive.push({ ...task, archived: now });
         else kept.push(task);
       }
       b.tasks = kept;
-    }, cx);
+    }));
   }
 
   // ---- drawing ----
@@ -1281,7 +1386,7 @@ export default class Board extends View {
 
   agentRow(t, row, st, now, hovered, taskId, picked, num, showX, hints, here = () => {}, pick = () => {}) {
     const live = st.state === "live";
-    const resumable = st.state === "ended" && !!row.session && !st.elsewhere;
+    const resumable = st.state === "ended" && !!resumeArgs(row) && !st.elsewhere;
     const a = st.agent;
     const sp = src.spaces().find((s) => s.id === (a?.space ?? row.space));
     const pic = icon(a?.program, 14, t.foreground);
@@ -1491,7 +1596,7 @@ export default class Board extends View {
   actOnRow(task, x, cx) {
     if (!x) return;
     if (x.st.state === "live") this.goTo(x.st.agent);
-    else if (x.st.state === "ended" && x.r.session && !x.st.elsewhere) cx.spawn((cx) => this.revive(task.id, x.r, cx));
+    else if (x.st.state === "ended" && resumeArgs(x.r) && !x.st.elsewhere) cx.spawn((cx) => this.revive(task.id, x.r, cx));
   }
 
   startNotes(task) {
@@ -1812,6 +1917,22 @@ export default class Board extends View {
         .when(!!draft, (el) => el.child(draft)).child(this.columnCards(t, col, now)));
   }
 
+  archivedAgent(t, { r, st }) {
+    const a = st.agent;
+    const pic = icon(a?.program, 14, t.foreground);
+    const status = a ? ({ blocked: "Needs you", working: "Working", done: "Done", idle: "Idle" }[a.status] ?? a.status)
+      : st.state === "unknown" ? "Away" : st.elsewhere ? "On another task" : r.parked ? "Stopped · resumes on restore" : "Ended";
+    const liveName = a && agentName(a);
+    const name = liveName && liveName !== r.address ? liveName : r.name || r.app || r.address;
+    return h_flex().id(`arch-agent-${r.address}`).min_w(0).h(24).px(6).gap(6).items_center().rounded(5)
+      .bg(alpha(t.foreground, "0a"))
+      .when(!!a?.pane, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.goTo(a); }))
+      .when(!!pic, (el) => el.child(pic))
+      .child(div().min_w(0).flex_1().truncate().text_size(12).text_color(a ? t.foreground : t.muted).child(name))
+      .child(div().flex_none().text_size(10.5).text_color(t[a?.status] ?? t.dim).child(status));
+  }
+
   // The Archive view (A): archived and deleted tasks, newest first; restore puts one back in its column.
   archivePanel(t) {
     const list = this.archived();
@@ -1831,21 +1952,24 @@ export default class Board extends View {
       .children(list.map((x, i) => {
         const sel = i === v.i;
         const facts = [x.deleted ? `deleted ${date(x.deleted)}` : `archived ${date(x.archived ?? x.updated ?? 0)}`, `from ${colName(x.column)}`,
-          x.agents?.length ? `${x.agents.length} agent${x.agents.length > 1 ? "s" : ""}` : null, x.notes ? x.notes.split("\n")[0] : null].filter(Boolean).join(" · ");
-        return h_flex().id(`arow-${i}`).w(W).px(10).py(8).gap(10).items_center().rounded(8).border(1)
+          x.notes ? x.notes.split("\n")[0] : null].filter(Boolean).join(" · ");
+        const rows = this.shownRows(x);
+        return v_flex().id(`arow-${x.id}`).w(W).px(10).py(8).gap(4).rounded(8).border(1)
           .border_color(sel ? t.accent : t.border).bg(t.surface).cursor_pointer()
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { v.i = i; this.focus.focus(); cx.notify(); })
-          .child(v_flex().flex_1().min_w(0).gap(2)
-            .child(div().truncate().text_size(13).text_color(x.deleted ? t.muted : t.foreground).child(x.title))
-            .child(div().truncate().text_size(11).text_color(t.dim).child(facts)))
-          .child(this.kbd(t, "r", sel))
-          .child(this.chip(t, `restore-${i}`, "Restore", false, (cx) => this.restore(x.id, cx)));
+          .child(h_flex().gap(10).items_center()
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .child(div().truncate().text_size(13).text_color(x.deleted ? t.muted : t.foreground).child(x.title))
+              .child(div().truncate().text_size(11).text_color(t.dim).child(facts)))
+            .child(this.kbd(t, "r", sel))
+            .child(this.chip(t, `restore-${x.id}`, "Restore", false, (cx) => this.restore(x.id, cx))))
+          .children(rows.map((row) => this.archivedAgent(t, row)));
       }));
   }
 
   bottomBar(t) {
-    const b = this.bar;
+    const b = this.sessionAction ? { kind: "progress", text: `${this.sessionAction}…` } : this.bar;
     if (!b && !this.attach) return null;
     const box = h_flex().id("bar").flex_none().h(36)
       // A question left open must not catch a later key (enter, y, n) meant for something else: a click
@@ -1853,7 +1977,8 @@ export default class Board extends View {
       .on_mouse_down_out((_e, cx) => { if (this.bar?.kind === "confirm" || this.bar?.kind === "move") { const no = this.bar.no; this.bar = null; no?.(cx); cx.notify(); } }).px(14).gap(10).items_center().border_t(1).border_color(t.border).bg(t.chrome).text_size(12.5).text_color(t.foreground);
     if (this.attach) return box.child(`Add "${this.attach.name}" to a task: move to it (h j k l), enter adds it`).child(div().flex_1())
       .child(this.chip(t, "attach-x", "Cancel (esc)", false, () => { this.attach = null; }));
-    if (b.kind === "note") return box.child(b.text).child(div().flex_1()).child(this.chip(t, "bar-ok", "OK", false, () => { this.bar = null; }));
+    if (b.kind === "progress") return box.child(b.text);
+    if (b.kind === "note") return box.child(div().min_w(0).truncate().tooltip(b.text).child(b.text)).child(div().flex_1()).child(this.chip(t, "bar-ok", "OK", false, () => { this.bar = null; }));
     if (b.kind === "help") return this.helpPanel(t);
     if (b.kind === "move") return box.child("Move to:").children((this.cols ?? []).slice(1, 10).map((c, i) => div().text_color(t.muted).child(`${i + 1} ${c.name}`)));
     return box.child(div().min_w(0).truncate().child(b.text))
@@ -1885,7 +2010,7 @@ export default class Board extends View {
   // first, so the one to answer before its cache goes cold is leftmost. Null when there are none.
   nextUp(t, now) {
     const waiting = [...this.ags.values()]
-      .filter((a) => a.status !== "working")
+      .filter((a) => a.status !== "working" && !this.archivedTaskIds.has(this.terms.get(a.address)?.labels?.["jammaloo.task"]))
       .map((a) => ({ a, w: warmth(this.cache.info(this.terms.get(a.address)), now) }))
       .filter((x) => x.w && !x.w.cold)
       .sort((x, y) => this.cache.info(this.terms.get(x.a.address)).expires - this.cache.info(this.terms.get(y.a.address)).expires);
@@ -1958,8 +2083,9 @@ export default class Board extends View {
     const current = find(layout(), "jammaloo-view")?.active;
     // Agents waiting for you (needs you, or done and not looked at), as a badge in the needs-you color.
     // Sub-agents don't count: the board doesn't show them, and their parent asks for you.
-    const sub = new Set(src.terminals().filter((x) => x.parent).map((x) => x.address));
-    const needs = src.agents().filter((a) => (a.status === "blocked" || a.status === "done") && !sub.has(a.address)).length;
+    const archived = new Set(shared("jammaloo.archivedTasks") ?? []);
+    const hidden = new Set(src.terminals().filter((x) => x.parent || archived.has(x.labels?.["jammaloo.task"])).map((x) => x.address));
+    const needs = src.agents().filter((a) => (a.status === "blocked" || a.status === "done") && !hidden.has(a.address)).length;
     const tab = (child, label) => {
       const active = current === child;
       return h_flex().id(`view-${child}`).h(29).px(9).gap(5).flex_none().items_center().rounded(7).text_size(12.8)
@@ -2031,6 +2157,10 @@ export default class Board extends View {
     const now = Date.now();
     this.terms = new Map(src.terminals().map((x) => [x.address, x]));
     this.ags = new Map(src.agents().map((a) => [a.address, a]));
+    if (this.archiveBoard !== this.board) {
+      this.archiveBoard = this.board;
+      this.archivedTaskIds = new Set(this.board.archive.map((task) => task.id));
+    }
     const combined = Boolean(this.jira && !DEMO && visibility().jira !== false);
     this.jira?.wake?.();
     const snapshot = combined ? this.jira.snapshot() : null;
