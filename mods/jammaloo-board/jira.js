@@ -76,7 +76,7 @@ async function importLaunch(launch) {
         b.columns.push(column);
       }
       const alreadyAttached = (owner && owner !== id) || attachedElsewhere(b, id, launch.terminal);
-      b.tasks.push({ id, title, notes: launch.url, column: column.id, space: launch.space,
+      b.tasks.push({ id, title, notes: launch.url, jiraUrl: launch.url, column: column.id, space: launch.space,
         created: now, updated: now, agents: alreadyAttached ? [] : [row] });
     }, { auto: true });
     checkStore(store);

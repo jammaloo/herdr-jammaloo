@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { laneDrop, moveLane, orderLanes } from '../mods/jammaloo-jira/lane-order.js';
+import { laneDrop, moveLane, orderLanes } from '../mods/jammaloo-board/jira/lane-order.js';
 
 const lanes = ['todo', 'review', 'done'].map((id) => ({ id }));
 const ids = (list) => list.map(({ id }) => id);

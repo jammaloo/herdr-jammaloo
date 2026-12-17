@@ -1,11 +1,10 @@
 // src/mods/mission-control-jira/main.js
-import { View, div as div4 } from "gpui-kit";
+import { div as div4 } from "gpui-kit";
 import { v_flex as v_flex4, h_flex as h_flex4, InputState as InputState3, Input as Input3, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import * as herdr from "herdr";
 // Vendored from CiprianSpiridon/herdr-mission-control at 594284673251bf085d2395b301868147de6e7ca3.
 import { handoffLaunch } from "./handoff.js";
-import { agentsForIssues, indexIssueAgents } from "./issue-agents.js";
-import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
+import { DragScroll, edgeStep, SCROLL_TICK } from "../drag-scroll.js";
 import { laneDrop, moveLane, orderLanes } from "./lane-order.js";
 
 // src/shared/config.js
@@ -1784,7 +1783,7 @@ var colors = () => ({ ...palette, ...theme() });
 var key2 = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function asset(mod, name2) {
   if (!key2.test(mod) || !key2.test(name2)) throw Error("Invalid local artwork identity");
-  return `mods/${mod}/assets/${name2}.svg`;
+  return `mods/${mod}/jira/assets/${name2}.svg`;
 }
 var icon = (mod, name2, size = 15) => svg(asset(mod, name2)).size(size).flex_none();
 function safeArtworkPath(value) {
@@ -2135,7 +2134,7 @@ var IssueBoardState = class {
     this.laneScrolls = new Map();
     this.onChange = onChange;
     this.closed = false;
-    this.search = createSearch("Search issues", (value, cx) => {
+    this.search = createSearch("Search Jira issues", (value, cx) => {
       this.query = value.slice(0, 512);
       if (value !== this.query) this.search.set_value(this.query);
       this.onChange(this.filters(), cx);
@@ -2163,15 +2162,41 @@ var IssueBoardState = class {
   columnDrop(drag, point) {
     const { x, y, w, h } = point;
     if (x < 0 || x >= w || y < 0 || y >= h) return null;
-    return this.narrow
-      ? laneDrop(this.lanes, this.laneScrolls, "height", y + this.stacked.offset(), STACK_GAP, drag.lane.id)
-      : laneDrop(this.lanes, this.laneScrolls, "width", x + this.horizontal.offset(), LANE_GAP, drag.lane.id);
+    const extent = this.narrow ? "height" : "width";
+    const gap = this.narrow ? STACK_GAP : LANE_GAP;
+    const inbox = this.lanes[0]?.local.id === "inbox" ? this.lanes[0] : null;
+    const leading = inbox ? this.laneScrolls.get(inbox.id)?.[extent] + gap : 0;
+    if (!Number.isFinite(leading)) return null;
+    const at = (this.narrow ? y + this.stacked.offset() : x + this.horizontal.offset()) - leading;
+    return laneDrop(this.lanes.filter((lane) => lane.statusGroup), this.laneScrolls, extent, Math.max(0, at), gap, drag.lane.id);
   }
   dragPoint(e, zoom) {
     return {
       x: e.local_position.x / zoom, y: e.local_position.y / zoom,
       w: e.bounds.width / zoom, h: e.bounds.height / zoom,
     };
+  }
+  resetLane(col) {
+    if (this.narrow) return;
+    const lane = this.lanes?.find((lane) => lane.local.id === col);
+    const scroll = lane && this.laneScrolls.get(lane.id)?.scroll;
+    if (scroll) scroll.step(-scroll.offset());
+  }
+  reveal(col) {
+    const scroller = this.narrow ? this.stacked : this.horizontal;
+    const extent = this.narrow ? "height" : "width";
+    let start = 0;
+    for (const lane of this.lanes) {
+      const size = this.laneScrolls.get(lane.id)?.[extent];
+      if (!size) return;
+      if (lane.local.id === col) {
+        const offset = scroller.offset(), viewport = scroller.size();
+        if (start < offset || size > viewport) scroller.step(start - offset);
+        else if (start + size > offset + viewport) scroller.step(start + size - offset - viewport);
+        return;
+      }
+      start += size + (this.narrow ? STACK_GAP : LANE_GAP);
+    }
   }
   scrollDrag(drag) {
     const { x, y, w, h } = drag.point;
@@ -2308,11 +2333,12 @@ function repoCaption(issue) {
   return leaf + (b.machine ? " · " + b.machine : "");
 }
 const agentStatusLabel = { working: "Working", blocked: "Needs you", done: "Done", idle: "Idle", away: "Away", ended: "Ended" };
-function issueAgentRow(mod, id2, agent, t, onOpenAgent) {
+function issueAgentRow(mod, id2, agent, t, { onOpenAgent, agentLinks }) {
   const status = agentStatusLabel[agent.status] ?? agent.status;
   const where = [agent.space, agent.machine].filter(Boolean).join(" · ");
   const live = Boolean(agent.pane);
-  return h_flex3().id(id2 + "-agent-" + agent.address).min_w(0).gap(6).p(5).rounded(4).bg(t.surface).items_center()
+  const id = id2 + "-agent-" + agent.address;
+  const row = h_flex3().id(id + "-summary").min_w(0).gap(6).p(5).rounded(4).bg(t.surface).items_center()
     .when(live, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).role("button").accessibility_label("Open " + agent.name)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
@@ -2324,9 +2350,11 @@ function issueAgentRow(mod, id2, agent, t, onOpenAgent) {
       .child(div3().truncate().text_size(11).text_color(live ? t.foreground : t.muted).tooltip(agent.name).child(agent.name))
       .when(Boolean(where), (el) => el.child(div3().truncate().text_size(10).text_color(t.dim).tooltip(where).child(where))))
     .child(div3().flex_none().text_size(10).text_color(t[agent.status] ?? t.dim).child(status));
+  const links = agentLinks(id, agent);
+  return v_flex3().id(id).gap(3).min_w(0).child(row).when(!!links, (el) => el.child(links));
 }
 function card(props2, issue, choices, narrow) {
-  const { mod, onOpenIssue, onLaunch, onOptions, onInvalid } = props2, t = colors(), id2 = issueCardId(props2.id, issue), linkValid = validLink(issue), reason = props2.launchReason?.(issue) || "", all = Boolean(props2.view.all);
+  const { mod, onOpenIssue, onLaunch, onOptions, onInvalid } = props2, t = colors(), id2 = issueCardId(props2.id, issue), linkValid = validLink(issue), reason = props2.launchReason?.(issue) || "", all = Boolean(props2.snapshot.view.all);
   const optionsEnabled = linkValid && typeof onOptions === "function" && !reason;
   const context = [issue.statusName, issue.identity.connectionId, issue.identity.site, issue.repoBinding.repoRoot, issue.repoBinding.machine || "This Mac"].join(" · ");
   const caption = all ? props2.bindingLabel?.(issue.repoBinding) || repoCaption(issue) : issue.statusName;
@@ -2348,7 +2376,7 @@ function card(props2, issue, choices, narrow) {
         .children(choices.quick.map((program) => programButton(mod, id2 + "-start-" + program.key, issue, program, onLaunch, onInvalid, reason, linkValid)))
         .child(iconButton(mod, id2 + "-options", "more", reason || (choices.overflow.length ? "Choose another agent or launch options" : "Launch options"), capturedAction(issue, (captured, cx) => onOptions(captured, cx), onInvalid), { disabled: !optionsEnabled, size: 25 }))))
     .when(Boolean(agents?.length), (el) => el.child(v_flex3().gap(3).border_t(1).border_color(t.border).pt(6)
-      .children(agents.map((agent) => issueAgentRow(mod, id2, agent, t, props2.onOpenAgent)))));
+      .children(agents.map((agent) => issueAgentRow(mod, id2, agent, t, props2)))));
 }
 function dragPreview(drag, t) {
   const { left, top, width, height } = drag.preview;
@@ -2396,12 +2424,12 @@ function statusLanes(visible, filtered, targets, order = []) {
   return ordered;
 }
 
-function renderIssueBoard(options, cx) {
-  const props2 = { id: "issue-board", ...options }, t = colors(), { id: id2, mod, state, view } = props2, data = view.data || [], narrow = (props2.width ?? state.width) < 768;
-  const drag = state.drag?.active ? state.drag : null;
-  const guard = (action) => action && ((...args) => { if (!state.wasDrag()) return action(...args); });
+function renderIssueBoard(props2) {
+  const t = colors(), { id: id2, mod, state, snapshot, local } = props2;
+  const { view, data, searched, count, drag, lanes, jiraLanes } = snapshot;
+  const narrow = state.width < 768;
+  const guard = (action) => (...args) => { if (!state.wasDrag() && !local.wasDrag()) return action(...args); };
   for (const key of ["onOpenIssue", "onLaunch", "onOptions", "onOpenAgent"]) props2[key] = guard(props2[key]);
-  const searched = groupIssues(data, { query: state.query, status: "all" }), filtered = groupIssues(data, state.filters()), visible = state.status === "all" ? groups : groups.filter((g) => g.key === state.status), lanes = statusLanes(visible, filtered, drag?.targets, savedLaneOrder()), count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
   state.narrow = narrow;
   state.lanes = lanes;
   const unavailable = !data.length && ["error", "setup", "unbound"].includes(view.state), loading = !data.length && view.state === "loading", unknown = unavailable || loading;
@@ -2418,7 +2446,10 @@ function renderIssueBoard(options, cx) {
     eventCx.stop_propagation();
     if (!state.wasDrag()) props2.onScopeChange?.(true, eventCx);
   }, { disabled: typeof props2.onScopeChange !== "function" }));
-  const search = searchInput(mod, id2 + "-search", state.search).flex_1().min_w(0), actions = h_flex3().gap(3).items_center().child(control("refresh", props2.onRefresh)).child(control("settings", props2.onSetup));
+  const search = searchInput(mod, id2 + "-search", state.search).flex_1().min_w(0);
+  const actions = h_flex3().gap(3).items_center()
+    .child(iconButton(mod, id2 + "-shortcuts", "pin", "Agent shortcuts", guard((_e, cx) => props2.onShortcuts(void 0, cx))))
+    .child(control("refresh", props2.onRefresh)).child(control("settings", props2.onSetup));
   const toolbar = narrow ? v_flex3().gap(8).child(h_flex3().items_center().child(scope).child(div3().flex_1()).child(actions)).child(search) : h_flex3().gap(10).items_center().child(scope).child(search).child(actions);
   const filterButtons = [statusFilter(id2 + "-filter-all", "All", unknown ? "?" : Object.values(searched).reduce((n, rows) => n + rows.length, 0), state.status === "all", (_e, eventCx) => {
     eventCx.stop_propagation();
@@ -2427,9 +2458,8 @@ function renderIssueBoard(options, cx) {
     eventCx.stop_propagation();
     if (!state.wasDrag()) state.selectStatus(group.key, eventCx);
   }))];
-  const filters = (props2.width ?? state.width) < 360 ? v_flex3().id(id2 + "-filters-wrapped").gap(3).child(h_flex3().gap(3).items_center().children(filterButtons.slice(0, 2))).child(h_flex3().gap(3).items_center().children(filterButtons.slice(2))) : h_flex3().gap(3).items_center().children(filterButtons).child(div3().flex_1());
+  const filters = state.width < 360 ? v_flex3().id(id2 + "-filters-wrapped").gap(3).child(h_flex3().gap(3).items_center().children(filterButtons.slice(0, 2))).child(h_flex3().gap(3).items_center().children(filterButtons.slice(2))) : h_flex3().gap(3).items_center().children(filterButtons).child(div3().flex_1());
   const targetIds = new Set(drag?.targets?.map(jiraLane)), columnDrag = drag?.kind === "column" ? drag : null;
-  const canReorder = lanes.length > 1 && drag?.kind !== "issue";
   const column = (lane) => {
     const allowed = targetIds.has(lane.id), hovered = state.hoverLane === lane.id;
     const marker = columnDrag?.destination?.id === lane.id ? columnDrag.destination : null;
@@ -2439,32 +2469,46 @@ function renderIssueBoard(options, cx) {
       content = content.flex_1().min_h(0).overflow_y_scrollbar();
       if (scroller) content = scroller.attach(content, div3());
     }
-    content = content.children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
-      .when(!rows.length, (el) => el.child(div3().id(id2 + "-empty-" + lane.id).p(13).rounded(5).border(1).border_color(t.border).text_size(11).text_color(t.dim).child("Drop to move to " + lane.statusName)));
-    return v_flex3().id(id2 + "-column-" + lane.id).relative().min_w(narrow ? 0 : 220).max_w(narrow ? 460 : 360).gap(9)
+    const localCol = lane.local, draft = local.draft(localCol), menu = local.menu(localCol);
+    const target = { col: localCol.id, index: localCol.items.length };
+    content = content.when(!!draft, (el) => el.child(draft))
+      .children(rows.map((issue) => card(props2, issue, choices.get(JSON.stringify(issue.repoBinding.machine)), narrow)))
+      .child(local.cards(localCol, rows.length > 0))
+      .when(allowed && !rows.length && !localCol.items.length, (el) => el.child(div3().p(13).text_size(11).text_color(t.dim).child("Drop to move to " + lane.statusName)));
+    return v_flex3().id(id2 + "-column-" + lane.id).relative().min_w(narrow ? 0 : 270).max_w(narrow ? 460 : 360).gap(9)
       .rounded(6).border(1).border_color(allowed ? t.accent : "#00000000").when(allowed && hovered, (el) => el.bg(t.selected))
       .on_hover((inside, eventCx) => {
         if (inside) state.hoverLane = lane.id;
         else if (state.hoverLane === lane.id) state.hoverLane = null;
         if (state.drag?.active) eventCx.notify();
       })
+      .on_mouse_down("left", (_e, eventCx) => local.pick(localCol, eventCx))
+      .on_mouse_move((_e, eventCx) => { if (local.dragging()) local.track(target, eventCx); })
       .on_mouse_up("left", (_e, eventCx) => {
-        if (!state.drag?.active || state.drag.kind !== "issue") return;
-        eventCx.stop_propagation();
-        state.finishDrag(lane, eventCx, props2.onMove);
+        if (local.dragging()) {
+          eventCx.stop_propagation();
+          local.drop(target, eventCx);
+        } else if (state.drag?.active && state.drag.kind === "issue") {
+          eventCx.stop_propagation();
+          state.finishDrag(lane.statusGroup ? lane : null, eventCx, props2.onMove);
+        }
       })
       .on_size_change((size, eventCx) => state.measureLane(lane.id, size, eventCx))
       .when(narrow, (el) => el.w_full()).when(!narrow, (el) => el.flex_1().h_full().min_h(0))
       .when(columnDrag?.lane.id === lane.id, (el) => el.opacity(0.45))
-      .child(h_flex3().id(id2 + "-heading-" + lane.id).gap(6).px(2).h(22).items_center()
-        .when(canReorder, (el) => el.cursor_pointer().tooltip("Drag to reorder " + lane.statusName)
-          .on_mouse_down("left", (e, eventCx) => {
-            eventCx.stop_propagation();
-            state.pressColumn(lane, e);
-          }).child(div3().flex_none().text_color(t.dim).child("⠿")))
+      .child(h_flex3().id(id2 + "-heading-" + lane.id).gap(6).px(2).h(32).items_center().flex_none()
+        .when(Boolean(lane.statusGroup) && jiraLanes.length > 1, (el) => el
+          .child(div3().flex_none().p(3).cursor_pointer().text_color(t.dim).tooltip("Drag to reorder " + lane.statusName)
+            .on_mouse_down("left", (e, eventCx) => {
+              eventCx.stop_propagation();
+              state.pressColumn(lane, e);
+            }).child("⠿")))
         .child(div3().size(5).rounded_full().bg(t[lane.color] || t.dim))
-        .child(div3().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(lane.statusName))
-        .child(label(unknown ? "?" : String(rows.length), { muted: true, size: 10 })))
+        .child(local.name(localCol, lane.statusName))
+        .child(label(String(rows.length + localCol.items.length), { muted: true, size: 10 }))
+        .child(div3().flex_1())
+        .child(local.actions(localCol)))
+      .when(!!menu, (el) => el.child(menu))
       .child(content)
       .when(Boolean(marker), (el) => {
         const line = div3().absolute().rounded(1).bg(t.accent);
@@ -2473,9 +2517,7 @@ function renderIssueBoard(options, cx) {
           : (marker.after ? line.right(0) : line.left(0)).top(0).bottom(0).w(2));
       });
   };
-  const body = !lanes.length
-    ? v_flex3().id(id2 + "-empty-board").size_full().items_center().justify_center().text_color(t.dim).child(loading ? "Loading issues…" : unavailable ? "Unavailable" : state.query ? "No matching issues" : state.status === "all" ? "No issues" : "No " + visible[0].title.toLowerCase() + " issues")
-    : narrow
+  const body = narrow
       ? state.stacked.attach(v_flex3().id(id2 + "-stacked").size_full().overflow_y_scrollbar().gap(STACK_GAP), div3()).children(lanes.map(column))
       : state.horizontal.attach(h_flex3().id(id2 + "-columns").size_full().items_start().overflow_x_scroll().gap(LANE_GAP), div3()).children(lanes.map(column));
   // Reuse the footer so starting a drag doesn't move the bottom of the drop area.
@@ -2492,7 +2534,7 @@ function renderIssueBoard(options, cx) {
     eventCx.stop_propagation();
     props2.onSetup(void 0, eventCx);
   }))) : null;
-  return v_flex3().id(id2).size_full().min_w(0).min_h(0).p(narrow ? 10 : 14).gap(10).bg(t.surface).text_size(12)
+  return v_flex3().id(id2).flex_1().w_full().min_w(0).min_h(0).p(narrow ? 10 : 14).gap(10).bg(t.canvas).text_size(12)
     .on_mouse_up("left", (_e, eventCx) => state.finishDrag(null, eventCx))
     .on_hover((inside, eventCx) => { if (!inside) state.finishDrag(null, eventCx); })
     .on_size_change((size, eventCx) => {
@@ -2502,18 +2544,21 @@ function renderIssueBoard(options, cx) {
       }
     }).child(toolbar).child(filters).when(Boolean(errorBanner), (el) => el.child(errorBanner)).when(Boolean(setupBanner), (el) => el.child(setupBanner))
     .child(div3().id(id2 + "-viewport").relative().flex_1().w_full().min_h(0).overflow_hidden()
-      .on_window_mouse_move((e, eventCx) => state.moveDrag(e, eventCx, props2.onDrag))
+      .on_window_mouse_move((e, eventCx) => {
+        state.moveDrag(e, eventCx, props2.onDrag);
+        local.move(e, eventCx, (point) => state.scrollDrag({ kind: "local", point }));
+      })
       .on_mouse_up("left", (e, eventCx) => {
         const current = state.drag;
         if (!current?.active || current.kind !== "column") return;
         eventCx.stop_propagation();
         const target = e.local_position && e.bounds ? state.columnDrop(current, state.dragPoint(e, current.zoom)) : null;
         state.finishDrag(target, eventCx, (drag, destination) => {
-          const available = statusLanes(groups, groupIssues(data)).map((lane) => lane.id);
-          herdr.setShared(LANE_ORDER, moveLane(savedLaneOrder(), available, drag.lane.id, destination));
+          herdr.setShared(LANE_ORDER, moveLane(savedLaneOrder(), jiraLanes.map((lane) => lane.id), drag.lane.id, destination));
         });
       })
-      .child(body).when(Boolean(drag), (el) => el.child(dragPreview(drag, t))))
+      .child(body).when(Boolean(drag), (el) => el.child(dragPreview(drag, t)))
+      .when(Boolean(local.ghost), (el) => el.child(local.ghost)))
     .child(footer);
 }
 
@@ -2738,7 +2783,7 @@ var JiraDataBridge = class {
     let result;
     try {
       const home = this.io.appHome();
-      result = await this.io.exec("node", [home + "/mods/jammaloo-jira/backend.mjs", serialized], { cwd: home });
+      result = await this.io.exec("node", [home + "/mods/jammaloo-board/jira/backend.mjs", serialized], { cwd: home });
     } catch {
       fail10("HELPER_UNAVAILABLE");
     }
@@ -2787,7 +2832,7 @@ var JiraDataBridge = class {
   }
   moveSelection(issue) {
     const key = bindingKey(issue.repoBinding.machine, issue.repoBinding.repoRoot);
-    const selection = this.visible.includes(key) && this.entries.get(key)?.selection;
+    const selection = this.visible.includes(key) ? this.entries.get(key)?.selection : null;
     return selection?.connection.kind === "api" && jiraId(issue.identity.id) && jiraId(issue.statusId) &&
       issue.identity.connectionId === selection.scope.connectionId && issue.identity.site === selection.scope.site ? selection : null;
   }
@@ -2950,7 +2995,7 @@ var JiraDataBridge = class {
 };
 
 // src/mods/mission-control-jira/main.js
-var MOD = "jammaloo-jira";
+var MOD = "jammaloo-board";
 var STATE = "jammaloo-jira-ui-v1";
 var CONFIG_EVENT = "mission-control-jira-config-v1";
 var DATA_EVENT = "jammaloo-jira-data-v1";
@@ -3024,9 +3069,9 @@ async function captureJiraTarget(value, options = {}) {
   if (options.all) target.checkoutRoot = issue.repoBinding.repoRoot;
   return { issue, source: jiraLaunchSource(issue), target };
 }
-var MissionControlJira = class extends View {
-  init(_props, cx) {
-    this.props = herdr.props() || {};
+export class JiraPanel {
+  constructor(props, cx) {
+    this.props = props;
     this.role = this.props.view || "panel";
     this.closed = false;
     this.jobs = [];
@@ -3070,8 +3115,6 @@ var MissionControlJira = class extends View {
     const saved = uiState();
     this.all = this.props.scope === "all" || this.props.scope !== "space" && saved.all;
     this.board = new IssueBoardState({ query: saved.query, status: saved.status, onChange: () => this.saveUI() });
-    this.issueAgents = new Map();
-    if (!herdr.checking()) this.issueAgentTask = cx.spawn((eventCx) => this.watchIssueAgents(eventCx));
     this.lastConfig = JSON.stringify(herdr.shared(CONFIG_EVENT) || null);
     this.contextKey = null;
     this.syncFromWorld(cx, { force: true });
@@ -3079,15 +3122,11 @@ var MissionControlJira = class extends View {
     this.timers.push(cx.timer.every(5e3, (eventCx) => {
       if (!this.closed && this.panelEnabled() && this.data.hasAbandonedLoad()) this.spawn(eventCx, () => this.data.recoverAbandoned());
     }));
-    this.commandTask = cx.spawn(async (eventCx) => {
+    cx.spawn(async (eventCx) => {
       while (!this.closed) {
-        const command = await herdr.nextCommand();
-        if (this.closed) return;
-        if (command === "refresh") this.syncFromWorld(eventCx, { force: true });
-        else if (command === "setup") this.openSetup(void 0, eventCx);
-        else if (command === "all-spaces") this.setScope(true, eventCx);
-        else if (command === "this-space") this.setScope(false, eventCx);
-        eventCx.notify();
+        await new Promise((wake) => { this.wake = wake; });
+        this.wake = null;
+        if (!this.closed) this.syncFromWorld(eventCx);
       }
     });
   }
@@ -3103,24 +3142,6 @@ var MissionControlJira = class extends View {
     });
     this.jobs.push(job);
     return job;
-  }
-  async watchIssueAgents(cx) {
-    const dir = herdr.appHome() + "/jammaloo";
-    while (!this.closed) {
-      const watch = herdr.watchFolder(dir).catch(() => null);
-      try {
-        const text = await herdr.readTextFile(dir + "/board.json");
-        if (this.closed) return;
-        if (text !== this.issueAgentText) {
-          this.issueAgents = indexIssueAgents(text === null ? null : JSON.parse(text));
-          this.issueAgentText = text;
-          cx.notify();
-        }
-      } catch {
-        // A partial hand edit shouldn't clear the last readable associations.
-      }
-      if (await watch === null) await cx.sleep(5e3);
-    }
   }
   world() {
     const spaces2 = herdr.spaces(), focused2 = herdr.focused(), panes2 = herdr.panes().map((p) => ({ ...p, focused: p.focused || p.pane === focused2?.pane }));
@@ -3161,9 +3182,8 @@ var MissionControlJira = class extends View {
     });
   }
   panelEnabled() {
-    if (!this.props.jammalooView) return true;
     const visible = herdr.shared("jammaloo.viewVisibility");
-    return !visible || visible.jira !== false;
+    return !herdr.checking() && visible?.jira !== false;
   }
   syncFromWorld(cx, { force = false } = {}) {
     if (this.closed || this.role !== "panel") return;
@@ -3515,28 +3535,40 @@ var MissionControlJira = class extends View {
     }
     return root.child(body).when(Boolean(this.error), (el) => el.child(div4().px(16).py(6).text_size(11).text_color(t.blocked).child(this.error))).child(h_flex4().p(12).gap(8).items_center().border_t(1).border_color(t.border).child(textButton("jira-cancel-setup", "Cancel", () => this.closeOverlay())).child(div4().flex_1()).child(textButton("jira-save-setup", this.saving ? "Checking…" : this.saved ? "Saved" : "Save connection", (_e, eventCx) => this.saveSetup(eventCx), { primary: true, disabled: this.saving })));
   }
-  render(cx) {
+  snapshot() {
+    const view = this.data.view(), data = view.data ?? [], state = this.board;
+    const drag = state.drag?.active ? state.drag : null;
+    const all = groupIssues(data);
+    const jiraLanes = statusLanes(groups, all, drag?.targets, savedLaneOrder());
+    const searched = state.query ? groupIssues(data, { query: state.query, status: "all" }) : all;
+    const filtered = state.status === "all" ? searched : { [state.status]: searched[state.status] };
+    const count = Object.values(filtered).reduce((n, rows) => n + rows.length, 0);
+    if (filtered !== all) {
+      const rows = new Map();
+      for (const issue of Object.values(filtered).flat()) {
+        const id = jiraLane(issue);
+        if (!rows.has(id)) rows.set(id, []);
+        rows.get(id).push(issue);
+      }
+      for (const lane of jiraLanes) lane.rows = rows.get(lane.id) ?? [];
+    }
+    return { view, data, drag, searched, count, jiraLanes };
+  }
+  render(cx, snapshot, local) {
     if (this.dialog) return this.dialog.render(cx);
     if (this.role === "setup") return this.setupView(cx);
-    this.syncFromWorld(cx);
-    const t = colors(), root = v_flex4().id("jira-panel").size_full().min_h(0).bg(t.surface);
-    if (!this.props.hideHeader) root.child(this.header("Jira"));
-    if (this.error) root.child(div4().id("jira-action-error").px(12).py(7).text_size(11).text_color(t.blocked).child(this.error));
-    const view = this.data.view(), agentsForIssue = this.issueAgents.size && view.data?.length
-      ? agentsForIssues(this.issueAgents, { agents: herdr.agents(), terminals: herdr.terminals(), spaces: herdr.spaces(), machines: herdr.machines() })
-      : undefined;
-    return root.child(renderIssueBoard({ id: "jira-board", mod: MOD, state: this.board, view, agentsForIssue,
+    return v_flex4().id("jira-panel").flex_1().w_full().min_h(0)
+      .when(Boolean(this.error), (el) => el.child(div4().id("jira-action-error").px(12).py(7).text_size(11).text_color(colors().blocked).child(this.error)))
+      .child(renderIssueBoard({ id: "jira-board", mod: MOD, state: this.board, snapshot, local, ...local.agentRows,
       moving: this.movingIssue, canMove: (issue) => this.data.moveSelection(issue),
       onDrag: (drag, eventCx) => this.loadMoveTargets(drag, eventCx),
       onMove: (drag, target, eventCx) => this.moveIssue(drag, target, eventCx),
-      onOpenAgent: (pane) => {
-        if (this.props.jammalooView) herdr.run("layout.select", { stack: "jammaloo-view", child: "main" });
-        herdr.run("pane.focus", { pane });
-      },
+      onOpenAgent: local.openAgent,
+      onShortcuts: (_value, eventCx) => this.openShortcuts(eventCx),
       preferences: this.config?.preferences.launch || {}, toolsForMachine: (machine3) => this.tools.get(machineKey(machine3)) || [], launchReason: (issue) => this.launchReason(issue), onOpenIssue: (issue, eventCx) => this.openIssue(issue, eventCx), onLaunch: (issue, key3, eventCx) => this.startIssue(issue, key3, eventCx), onOptions: (issue, eventCx) => this.startIssue(issue, void 0, eventCx, { options: true }), onRefresh: (_value, eventCx) => this.syncFromWorld(eventCx, { force: true }), onSetup: (binding, eventCx) => this.openSetup(binding, eventCx), onScopeChange: (all, eventCx) => this.setScope(all, eventCx), onLoadMore: (_value, eventCx) => this.spawn(eventCx, () => this.data.refresh({ loadMore: true })), onInvalid: (message, eventCx) => {
       this.error = message;
       eventCx.notify();
-    } }, cx));
+    } }));
   }
   close() {
     if (this.closed) return;
@@ -3547,13 +3579,7 @@ var MissionControlJira = class extends View {
     this.dialog?.close();
     for (const timer of this.timers) timer?.cancel?.();
     for (const job of this.jobs) job?.cancel?.();
-    this.commandTask?.cancel?.();
-    this.issueAgentTask?.cancel?.();
+    this.wake?.();
     for (const input of this.inputs) input.release();
   }
-};
-export {
-  captureJiraTarget,
-  MissionControlJira as default,
-  jiraLaunchSource
-};
+}

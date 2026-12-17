@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dispatchJira } from '../mods/jammaloo-jira/backend.mjs';
+import { dispatchJira } from '../mods/jammaloo-board/jira/backend.mjs';
 
 const site = 'https://workspace.atlassian.net';
 const connection = { id: 'test', kind: 'api', site, auth: { kind: 'basic', usernameEnv: 'JIRA_USER', tokenEnv: 'JIRA_TOKEN' } };

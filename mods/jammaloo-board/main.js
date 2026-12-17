@@ -9,6 +9,9 @@ import { Cache, warmth, warmthColor, prLinks, prLabel, linkGroup, repoOf, groupU
 import { Codex } from "./codex.js";
 import { GhPrs } from "./gh.js";
 import { JiraLaunchQueue } from "./jira.js";
+import { JiraPanel } from "./jira/panel.js";
+import { combineLanes } from "./jira/board-lanes.js";
+import { agentsForIssues, indexIssueAgents, jiraReceiptUrl } from "./jira/issue-agents.js";
 import { DragScroll, edgeStep, SCROLL_TICK } from "./drag-scroll.js";
 
 const ICONS = "mods/workspace-chrome";
@@ -18,23 +21,22 @@ const COL_STRIDE = COL_W + COL_GAP;
 const INBOX = "inbox";
 const CUSTOM = "__custom";
 const VIEW_TABS = [["main", "Terminals"], ["board", "Board"], ["agent-status", "Agent Status"]];
-const JIRA_TAB = ["jira", "Jira"];
-const VIEWS = [...VIEW_TABS, JIRA_TAB];
+const VIEW_SETTINGS = [...VIEW_TABS, ["jira", "Jira in Board"]];
 const VISIBILITY = "jammaloo.viewVisibility";
-const DEFAULT_VISIBILITY = Object.fromEntries(VIEWS.map(([id]) => [id, true]));
+const DEFAULT_VISIBILITY = Object.fromEntries(VIEW_SETTINGS.map(([id]) => [id, true]));
 const visibility = () => {
   const saved = shared(VISIBILITY);
   return { ...DEFAULT_VISIBILITY, ...(saved && typeof saved === "object" ? saved : {}) };
 };
 const viewTabs = () => {
   const current = visibility();
-  const visible = VIEWS.filter(([id]) => current[id] !== false);
+  const visible = VIEW_TABS.filter(([id]) => current[id] !== false);
   return visible.length ? visible : [VIEW_TABS[0]];
 };
 
 // In notes and the first message, Enter saves / launches and Shift+Enter is a new line, as in Claude Code.
 // Bump on every change: shown in the header and the ? bar, to see which build is running.
-const BUILD = "0.1.37";
+const BUILD = "0.1.38";
 
 // Demo mode, for screenshots: with jammaloo/demo.json present the board shows that file's board, spaces and
 // agents instead of the real ones, and saves, labels and polls nothing. See RECIPE "Demo mode".
@@ -190,7 +192,12 @@ const COL_MENU = [["rename", "Rename", "r"], ["left", "Move left", "h"], ["right
 
 export default class Board extends View {
   init(_props, cx) {
-    this.role = props()?.role ?? "board";
+    const config = props() ?? {};
+    this.role = config.view ? "jira-dialog" : config.role ?? "board";
+    if (this.role === "jira-dialog") {
+      this.jira = new JiraPanel(config, cx);
+      return;
+    }
     if (this.role === "view-tabs") {
       this.focus = cx.focus_handle();
       this.jiraLaunches = new JiraLaunchQueue();
@@ -217,6 +224,11 @@ export default class Board extends View {
     this.drag = null;
     this.over = null;      // where a drag would land: { col, index } or { task }
     this.columnScrolls = new Map();
+    this.jiraColumns = new Map(); // Jira lanes with no saved local column yet
+    if (!config.overlay && find(layout(), "jammaloo-view")) {
+      this.jira = new JiraPanel({ jammalooView: true }, cx);
+      this.trackInput(this.jira.board.search);
+    }
     this.bar = null;       // the bottom prompt: confirm, move picker or help
     this.known = {};       // knownAgents per machine
     this.launch = null;    // the open card's launch form
@@ -290,13 +302,19 @@ export default class Board extends View {
     this.timer = cx.timer;
   }
 
+  close() { this.jira?.close(); }
+
   // An InputState that keeps board keys off while it has the keyboard.
   input(placeholder, value, onChange, multi = false) {
     const s = multi ? TextareaState.new({ placeholder, value }) : InputState.new({ placeholder, value });
-    s.on("focus", (_e, cx) => { this.inputs.add(s); cx.notify(); });
-    s.on("blur", (_e, cx) => { this.inputs.delete(s); cx.notify(); });
+    this.trackInput(s);
     if (onChange) s.on("change", (_e, cx) => { onChange(s); cx.notify(); });
     return s;
+  }
+
+  trackInput(s) {
+    s.on("focus", (_e, cx) => { this.inputs.add(s); cx.notify(); });
+    s.on("blur", (_e, cx) => { this.inputs.delete(s); cx.notify(); });
   }
 
   // Whether a text box has the keyboard. A box that disappears while focused (its card closed, the branch
@@ -310,6 +328,7 @@ export default class Board extends View {
   liveInputs() {
     const L = this.open && this.launch;
     return new Set([this.filterState, this.open && this.openMode === "info" && this.notes, this.notesEdit && this.task(this.notesEdit.id) && this.notesEdit.state, this.rename?.state,
+      this.combined && !this.archiveView && this.jira.board.search,
       L && L.msg, L && L.agent === CUSTOM && L.custom, L && L.worktree && L.branch].filter(Boolean));
   }
 
@@ -625,14 +644,15 @@ export default class Board extends View {
   }
 
   // Columns as shown: Inbox first (agents in no task), then the board's, filtered.
-  shown(terms, ags) {
+  shown(terms, ags, issues) {
     const claimed = new Set();
     for (const t of this.board.tasks) for (const r of t.agents) if (this.rowState(t, r, terms, ags).state !== "ended") claimed.add(r.address);
     const inbox = [...ags.values()].filter((a) => !claimed.has(a.address) && !terms.get(a.address)?.parent);
     this.inboxAll = inbox; // before any filter: the space chips count from it
     const f = this.filter;
     const sf = this.spaceFilter;
-    const match = (t) => (!f || `${t.title}\n${t.notes ?? ""}\n${t.agents.map((a) => a.name).join("\n")}`.toLowerCase().includes(f))
+    const match = (t) => !issues?.has(jiraReceiptUrl(t))
+      && (!f || `${t.title}\n${t.notes ?? ""}\n${t.agents.map((a) => a.name).join("\n")}`.toLowerCase().includes(f))
       && (!sf || this.spacesOf(t, ags).has(sf));
     return [
       { id: INBOX, name: "Inbox", items: inbox.filter((a) => (!f || agentName(a).toLowerCase().includes(f)) && (!sf || a.space === sf)).map((a) => ({ kind: "inbox", id: a.address, agent: a })) },
@@ -647,13 +667,22 @@ export default class Board extends View {
   askClearDone() {
     const done = this.doneColumn();
     if (!done) { this.bar = { kind: "note", text: "No Done column: name a column Done." }; return; }
-    const n = this.board.tasks.filter((t) => t.column === done.id).length;
-    if (n) this.ask(`Archive all ${n} task${n === 1 ? "" : "s"} in ${done.name}?`, (cx) => this.clearDone(cx));
+    const issues = this.loadedJiraIssues;
+    const eligible = (task) => task.column === done.id && !issues?.has(jiraReceiptUrl(task));
+    const n = this.board.tasks.filter(eligible).length;
+    if (n) this.ask(`Archive all ${n} task${n === 1 ? "" : "s"} in ${done.name}?`, (cx) => this.clearDone(eligible, cx));
+  }
+
+  ensureColumn(b, col) {
+    const lane = this.jiraColumns.get(col);
+    if (lane && !b.columns.some((c) => c.id === col)) b.columns.push({ id: col, name: lane.name });
   }
 
   // Puts a task in a column before the item now at `index` among that column's tasks.
   place(b, taskId, col, index) {
     const from = b.tasks.findIndex((t) => t.id === taskId);
+    if (from < 0) return;
+    this.ensureColumn(b, col);
     const [task] = b.tasks.splice(from, 1);
     task.column = col;
     task.updated = Date.now();
@@ -690,6 +719,7 @@ export default class Board extends View {
     if (before === taskId || after === taskId) return;
     const from = b.tasks.findIndex((t) => t.id === taskId);
     if (from < 0) return;
+    this.ensureColumn(b, col);
     const [task] = b.tasks.splice(from, 1);
     task.column = col;
     task.updated = Date.now();
@@ -701,6 +731,7 @@ export default class Board extends View {
   }
 
   newTask(b, col, title, agent) {
+    this.ensureColumn(b, col);
     const now = Date.now();
     const task = { id: newId("t"), title, notes: "", column: col, space: agent?.space ?? null, created: now, updated: now, agents: [] };
     if (agent) task.agents.push(this.rowFrom(agent));
@@ -941,7 +972,8 @@ export default class Board extends View {
       this.label(a.address, id);
       this.change((b) => { if (b.columns[0]) this.newTask(b, b.columns[0].id, v, a).id = id; }, cx);
       // Selected in its column, so a, i and L act on it at once.
-      if ((this.cols ?? []).length > 1) { this.follow = { id, c: 1 }; this.sel = { c: 1, i: Infinity }; }
+      const c = this.cols?.findIndex((col) => col.id === this.board.columns[0]?.id) ?? -1;
+      if (c > 0) { this.follow = { id, c }; this.sel = { c, i: Infinity }; }
     }
     cx.notify();
   }
@@ -949,6 +981,9 @@ export default class Board extends View {
   // A draft card at the top of the column: Enter or leaving the field with text creates it, Esc cancels.
   addTask(col, _cx) {
     if (!col) return;
+    this.archiveView = null;
+    this.reveal = true;
+    if (this.combined) this.jira.board.resetLane(col);
     const c = (this.cols ?? []).findIndex((x) => x.id === col);
     if (c >= 0) { this.sel = { c, i: 0 }; this.follow = null; this.pickAgent = null; }
     this.startRename("new", col, "");
@@ -960,6 +995,7 @@ export default class Board extends View {
     this.colMenu = null;
     const b = this.board;
     const i = b.columns.findIndex((c) => c.id === col);
+    if (i < 0) return;
     if (action === "rename") return this.startRename("column", col, b.columns[i].name);
     if (action === "delete") {
       if (b.columns.length <= 1) { this.bar = { kind: "note", text: "The board keeps at least one column." }; return; }
@@ -969,7 +1005,7 @@ export default class Board extends View {
     if (action === "left" || action === "right") {
       const j = action === "left" ? i - 1 : i + 1;
       if (j < 0 || j >= b.columns.length) return;
-      if (this.sel.c === i + 1) this.sel.c = j + 1; // the selection goes with the column (cols has the Inbox first)
+      if (!this.combined && this.sel.c === i + 1) this.sel.c = j + 1;
       return this.change((b) => { const [c] = b.columns.splice(i, 1); b.columns.splice(j, 0, c); }, cx);
     }
     if (action === "add" || action === "before") {
@@ -997,9 +1033,6 @@ export default class Board extends View {
   key(e, cx) {
     const k = e.keystroke;
     if (k === "escape" && this.press) { this.endDrag(null, cx); return; }
-    // Whatever a key selects is scrolled into view (render does it, once the columns are known). Not on a
-    // click: the board would jump under the mouse as a drag starts.
-    this.reveal = true;
     if (this.typing) {
       if (k === "escape") {
         // Esc on notes: unchanged closes; changed asks before discarding (a long note mustn't be lost to a
@@ -1017,6 +1050,8 @@ export default class Board extends View {
       }
       return;
     }
+    // Reveal keyboard selections, but don't jump underneath a click or drag.
+    this.reveal = true;
     const cols = this.cols ?? [];
     const col = cols[this.sel.c];
     const item = col?.items[this.sel.i];
@@ -1154,7 +1189,7 @@ export default class Board extends View {
         break;
       }
       case "n": if (col && col.id !== INBOX) this.addTask(col.id, cx); break;
-      case "c": if (col && col.id !== INBOX) this.colMenu = col.id; break;
+      case "c": if (col && col.id !== INBOX && !col.virtual) this.colMenu = col.id; break;
       case "e":
         if (task) this.startRename("task", task.id, task.title);
         else if (item?.kind === "inbox") this.startRename("inbox", item.id, agentName(item.agent));
@@ -1202,13 +1237,14 @@ export default class Board extends View {
     cx.notify();
   }
 
-  clearDone(cx) {
-    const done = this.doneColumn()?.id;
-    if (!done) return;
+  clearDone(eligible, cx) {
     this.change((b) => {
-      const now = Date.now();
-      b.archive.push(...b.tasks.filter((t) => t.column === done).map((t) => ({ ...t, archived: now })));
-      b.tasks = b.tasks.filter((t) => t.column !== done);
+      const now = Date.now(), kept = [];
+      for (const task of b.tasks) {
+        if (eligible(task)) b.archive.push({ ...task, archived: now });
+        else kept.push(task);
+      }
+      b.tasks = kept;
     }, cx);
   }
 
@@ -1390,15 +1426,21 @@ export default class Board extends View {
     return true;
   }
 
-  dragMove(e, cx) {
+  dragMove(e, cx, scroll) {
     const press = this.press;
     if (!press) return;
     if (e.pressed_button !== "left") { this.endDrag(null, cx); return; }
     if (!this.drag && Math.abs(e.position.x - press.x) + Math.abs(e.position.y - press.y) <= 4) return;
     this.drag = true;
-    const zoom = this.viewZoom ?? 1;
+    const zoom = (scroll ? Number(settings().zoom) : this.viewZoom) || 1;
     this.dragPoint = { x: e.local_position.x / zoom, y: e.local_position.y / zoom, w: e.bounds.width / zoom, h: e.bounds.height / zoom };
-    const startScroll = this.scrollingPress !== press && this.scrollDrag();
+    const step = () => {
+      if (!scroll) return this.scrollDrag();
+      if (!scroll(this.dragPoint)) return false;
+      this.over = null;
+      return true;
+    };
+    const startScroll = this.scrollingPress !== press && step();
     cx.notify();
     if (!startScroll) return;
     this.scrollingPress = press;
@@ -1407,7 +1449,7 @@ export default class Board extends View {
         // No idle timer, and no second loop if more moves arrive at the edge.
         while (this.press === press && !this.archiveView) {
           await cx.sleep(SCROLL_TICK);
-          if (this.press !== press || this.archiveView || !this.scrollDrag()) break;
+          if (this.press !== press || this.archiveView || !step()) break;
           cx.notify();
         }
       } finally {
@@ -1671,7 +1713,7 @@ export default class Board extends View {
         .child(link(`del-${task.id}`, "Delete", () => { this.ask(`Delete "${task.title}"?`, (cx) => { this.open = null; this.shelve(task, cx, true); }); }))));
   }
 
-  column(t, col, now) {
+  columnCards(t, col, now, hasIssues = false) {
     const inbox = col.id === INBOX;
     const selCol = this.sel.c === col.index;
     const filtering = !!this.filter || !!this.spaceFilter;
@@ -1698,26 +1740,39 @@ export default class Board extends View {
       cards.push(before || after ? div().relative().w_full().child(card).when(before, (el) => el.child(line().top(0))).when(after, (el) => el.child(line().bottom(0))) : card);
     });
     if (!col.items.length && (showLine(0) || showLine(Infinity))) cards.push(div().relative().h(2).w_full().child(line().top(0)));
-    if (draft) {
-      cards.unshift(v_flex().id(`draft-${col.id}`).p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(this.field(t, this.rename.state))
-        .child(div().pt(4).text_size(11).text_color(t.dim).child("Enter to add · Esc to cancel")));
-    }
-    const header = h_flex().id(`ch-${col.id}`).h(32).px(4).gap(4).items_center().flex_none()
-      .child(this.rename?.kind === "column" && this.rename.id === col.id
-        ? this.field(t, this.rename.state)
-        : div().min_w(0).truncate().text_size(12).font_medium().text_color(selCol ? t.foreground : t.muted).child(col.name))
-      .child(div().text_size(11).text_color(t.dim).child(String(col.items.length)))
-      .child(div().flex_1())
-      .when(!inbox && col.id === this.doneColumn()?.id && col.items.length > 0, (el) => el.child(this.chip(t, `clear-${col.id}`, "Clear", false, () => this.askClearDone())))
-      .when(!inbox, (el) => el
-        .child(div().id(`cmb-${col.id}`).px(5).rounded(4).text_size(13).text_color(this.colMenu === col.id ? t.foreground : t.dim).cursor_pointer().tooltip("Column")
+    return v_flex().min_w(0).children(cards)
+      .when(col.items.length === 0 && inbox, (el) => el.child(div().px(4).text_size(11.5).text_color(t.dim).child(filtering ? "No agent matches the filter." : "Agents you start in Herdr wait here until you give them a task.")))
+      .when(col.items.length === 0 && !inbox && selCol && !draft && !hasIssues, (el) => el.child(div().id(`empty-${col.id}`).h(40).rounded(8).border(1).border_dashed().border_color(t.accent)
+        .flex().items_center().justify_center().text_size(11.5).text_color(t.dim).child(filtering ? "No match · esc clears the filter" : "Empty · n to add a task")));
+  }
+
+  columnDraft(t, col) {
+    if (this.rename?.kind !== "new" || this.rename.id !== col.id) return null;
+    return v_flex().id(`draft-${col.id}`).p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(this.field(t, this.rename.state))
+      .child(div().pt(4).text_size(11).text_color(t.dim).child("Enter to add · Esc to cancel"));
+  }
+
+  columnName(t, col, name = col.name) {
+    return this.rename?.kind === "column" && this.rename.id === col.id
+      ? this.field(t, this.rename.state)
+      : div().min_w(0).truncate().text_size(12).font_medium().text_color(this.sel.c === col.index ? t.foreground : t.muted).child(name);
+  }
+
+  columnButtons(t, col) {
+    return h_flex().gap(4).items_center().flex_none()
+      .when(col.id === this.doneColumn()?.id && col.items.length > 0, (el) => el.child(this.chip(t, `clear-${col.id}`, "Clear", false, () => this.askClearDone())))
+      .when(col.id !== INBOX && !col.virtual, (el) => el
+        .child(div().id(`cmb-${col.id}`).px(5).rounded(4).text_size(13).text_color(this.colMenu === col.id ? t.foreground : t.dim).cursor_pointer().tooltip("Local column")
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { this.colMenu = this.colMenu === col.id ? null : col.id; cx.notify(); }).child("⋯"))
-        .child(this.iconButton(t, `add-${col.id}`, "plus", "New task (n)", (cx) => this.addTask(col.id, cx), "n", this.sel.c === col.index)));
-    const menu = this.colMenu === col.id
+          .on_click((_e, cx) => { this.colMenu = this.colMenu === col.id ? null : col.id; cx.notify(); }).child("⋯")))
+      .when(col.id !== INBOX, (el) => el.child(this.iconButton(t, `add-${col.id}`, "plus", "New local task (n)", (cx) => this.addTask(col.id, cx), "n", this.sel.c === col.index)));
+  }
+
+  columnMenu(t, col) {
+    return this.colMenu === col.id
       ? v_flex().mx(4).mb(6).p(3).rounded(6).border(1).border_color(t.border).bg(t.popover)
         .children(COL_MENU
           .map(([a, l, key]) => h_flex().id(`cm-${col.id}-${a}`).h(24).px(8).gap(12).items_center().rounded(4).text_size(12).cursor_pointer()
@@ -1726,9 +1781,21 @@ export default class Board extends View {
             .on_click((_e, cx) => { this.columnAction(a, col.id, cx); cx.notify(); })
             .child(div().flex_1().child(l)).child(this.kbd(t, key))))
       : null;
-    // A click on a column's empty space or header selects it (the click then reaches the board, which takes
-    // the keyboard).
-    const pickCol = (_e, cx) => { if (this.sel.c !== col.index) this.sel = { c: col.index, i: 0 }; this.follow = null; this.cardMenu = null; cx.notify(); };
+  }
+
+  pickColumn(col, cx) {
+    if (this.sel.c !== col.index) this.sel = { c: col.index, i: 0 };
+    this.follow = null;
+    this.cardMenu = null;
+    cx.notify();
+  }
+
+  column(t, col, now) {
+    const header = h_flex().id(`ch-${col.id}`).h(32).px(4).gap(4).items_center().flex_none()
+      .child(this.columnName(t, col))
+      .child(div().text_size(11).text_color(t.dim).child(String(col.items.length)))
+      .child(div().flex_1()).child(this.columnButtons(t, col));
+    const menu = this.columnMenu(t, col), draft = this.columnDraft(t, col);
     const bodyTarget = { col: col.id, index: col.items.length };
     const body = v_flex().id(`cb-${col.id}`).flex_1().min_h(0).overflow_y_scroll()
       .on_size_change((_size, cx) => {
@@ -1738,14 +1805,11 @@ export default class Board extends View {
       })
       .on_mouse_move((_e, cx) => this.track(this.drag ? bodyTarget : null, cx))
       .on_mouse_up("left", (_e, cx) => { if (this.drag) this.endDrag(bodyTarget, cx); });
-    return v_flex().id(`col-${col.id}`).w(COL_W).flex_none().min_h(0).on_mouse_down("left", pickCol)
+    return v_flex().id(`col-${col.id}`).w(COL_W).flex_none().min_h(0).on_mouse_down("left", (_e, cx) => this.pickColumn(col, cx))
       .child(header)
       .when(!!menu, (el) => el.child(menu))
-      .child(body.when(this.columnScrolls.has(col.id), (el) => this.columnScrolls.get(col.id).attach(el, div())).children(cards)
-        .when(col.items.length === 0 && inbox, (el) => el.child(div().px(4).text_size(11.5).text_color(t.dim).child(filtering ? "No agent matches the filter." : "Agents you start in Herdr wait here until you give them a task.")))
-        // An empty column shows no selected card, so the selection is this outline instead.
-        .when(col.items.length === 0 && !inbox && selCol && !draft, (el) => el.child(div().id(`empty-${col.id}`).h(40).rounded(8).border(1).border_dashed().border_color(t.accent)
-          .flex().items_center().justify_center().text_size(11.5).text_color(t.dim).child(filtering ? "No match · esc clears the filter" : "Empty · n to add a task"))));
+      .child(body.when(this.columnScrolls.has(col.id), (el) => this.columnScrolls.get(col.id).attach(el, div()))
+        .when(!!draft, (el) => el.child(draft)).child(this.columnCards(t, col, now)));
   }
 
   // The Archive view (A): archived and deleted tasks, newest first; restore puts one back in its column.
@@ -1849,7 +1913,7 @@ export default class Board extends View {
     const child = flip(to);
     if (child === "board" && this.role !== "view-settings") askFocusSoon(cx);
     // Keep shortcuts on the tab strip; settings checkboxes retain focus inside the modal.
-    if (["agent-status", "jira"].includes(child ?? to)) this.focus?.focus();
+    if ((child ?? to) === "agent-status") this.focus?.focus();
     cx.notify();
   }
   openViewSettings() {
@@ -1858,7 +1922,7 @@ export default class Board extends View {
 
   toggleView(id, shown, cx) {
     const current = visibility();
-    if (!shown && viewTabs().length === 1) return;
+    if (id !== "jira" && !shown && viewTabs().length === 1) return;
     setShared(VISIBILITY, { ...current, [id]: shown });
     if (!shown && find(layout(), "jammaloo-view")?.active === id) {
       this.switchView(cx, viewTabs()[0][0]);
@@ -1870,9 +1934,9 @@ export default class Board extends View {
     const shown = viewTabs();
     const row = ([id, label]) => {
       const checked = current[id];
-      const last = checked && shown.length === 1;
+      const last = id !== "jira" && checked && shown.length === 1;
       return Checkbox.new(`view-setting-${id}`).checked(checked).disabled(last)
-        .accessibility_label(`${label} tab`)
+        .accessibility_label(id === "jira" ? label : `${label} tab`)
         .on_change((value, cx) => this.toggleView(id, value, cx))
         .w_full().px(10).py(8).rounded(7).bg(t.surface).hover((s) => s.bg(t.hover))
         .child(h_flex().gap(10).items_center().child(div().size(16).rounded(4)
@@ -1886,7 +1950,7 @@ export default class Board extends View {
           .accessibility_label("Close settings")
           .on_click((_e, _cx) => closeOverlay(props()?.overlay)).child("×")))
       .child(div().text_size(12).text_color(t.muted).child("Show or hide views. At least one view must stay visible."))
-      .children(VIEWS.map(row));
+      .children(VIEW_SETTINGS.map(row));
   }
 
 
@@ -1921,13 +1985,70 @@ export default class Board extends View {
         .child(image(`${ICONS}/settings.svg`).w(16).h(16)));
   }
 
+  combinedView(cx, t, snapshot, now, ghost) {
+    if (this.issueAgentBoard !== this.board) {
+      this.issueAgentBoard = this.board;
+      this.issueAgentIndex = indexIssueAgents(this.board);
+    }
+    const agentsForIssue = snapshot.data.length && this.issueAgentIndex.size
+      ? agentsForIssues(this.issueAgentIndex, { live: this.ags, terms: this.terms, spaces: src.spaces(), machines: machines() })
+      : undefined;
+    const view = this.jira.render(cx, snapshot, {
+      cards: (col, hasIssues) => this.columnCards(t, col, now, hasIssues),
+      menu: (col) => this.columnMenu(t, col),
+      draft: (col) => this.columnDraft(t, col),
+      name: (col, name) => this.columnName(t, col, name),
+      actions: (col) => this.columnButtons(t, col),
+      pick: (col, cx) => this.pickColumn(col, cx),
+      move: (e, cx, scroll) => this.dragMove(e, cx, scroll),
+      track: (target, cx) => this.track(target, cx),
+      drop: (target, cx) => this.endDrag(target, cx),
+      dragging: () => !!this.drag,
+      wasDrag: () => this.wasDrag(),
+      ghost,
+      openAgent: (pane) => this.goTo({ pane }),
+      agentRows: {
+        agentsForIssue,
+        agentLinks: (id, row) => {
+          const links = linksOf(row).filter(({ u }) => repoOf(u) && prLinks(u).includes(u));
+          return links.length ? this.linksBlock(t, { address: row.address, links }, this.jiraPickedLinks === id, now,
+            () => { this.jiraPickedLinks = this.jiraPickedLinks === id ? null : id; }) : null;
+        },
+      },
+    });
+    if (this.reveal && !this.drag) {
+      const col = this.cols[this.follow?.c ?? this.sel.c];
+      if (col) this.jira.board.reveal(col.id);
+      this.reveal = false;
+    }
+    return view;
+  }
+
   render(cx) {
+    if (this.role === "jira-dialog") return this.jira.render(cx);
     const t = theme();
     if (this.role === "view-tabs" || this.role === "view-settings") return this.viewTabs(t);
     const now = Date.now();
     this.terms = new Map(src.terminals().map((x) => [x.address, x]));
     this.ags = new Map(src.agents().map((a) => [a.address, a]));
-    const cols = this.shown(this.terms, this.ags).map((c, index) => ({ ...c, index }));
+    const combined = Boolean(this.jira && !DEMO && visibility().jira !== false);
+    this.jira?.wake?.();
+    const snapshot = combined ? this.jira.snapshot() : null;
+    this.loadedJiraIssues = snapshot?.data.length ? new Set(snapshot.data.map((issue) => issue.url.toLowerCase())) : null;
+    const local = this.shown(this.terms, this.ags, this.loadedJiraIssues);
+    if (snapshot) snapshot.lanes = combineLanes(snapshot.jiraLanes, local);
+    const cols = snapshot ? snapshot.lanes.map((lane) => lane.local) : local;
+    cols.forEach((col, index) => {
+      col.index = index;
+      if (col.virtual) this.jiraColumns.set(col.id, col);
+    });
+    if (this.cols && (combined || this.combined)) {
+      const index = new Map(cols.map((col, i) => [col.id, i]));
+      const next = (c) => index.get(this.cols[c]?.id) ?? c;
+      this.sel.c = next(this.sel.c);
+      if (this.follow) this.follow.c = next(this.follow.c);
+    }
+    this.combined = combined;
     this.cols = cols;
     // A task moved by key stays selected once it shows up in its new column.
     if (this.follow) {
@@ -1943,7 +2064,8 @@ export default class Board extends View {
       this.sel.i = Math.max(0, Math.min(Math.max(0, cols[this.sel.c].items.length - 1), this.sel.i));
     }
     // After a key: the selected column (or the one a moved task is headed to) scrolls fully into view.
-    if (!this.drag && this.reveal && cols.length && this.viewW) {
+    if (!combined && !this.drag && this.reveal && cols.length && this.viewW) {
+      this.reveal = false;
       const c = this.follow?.c ?? this.sel.c;
       const left = c * COL_STRIDE;
       const x = this.scrollX ?? 0;
@@ -1976,7 +2098,7 @@ export default class Board extends View {
       this.overlayFocused = inOverlay;
       this.wakeFocus?.();
     }
-    const zoom = this.viewZoom ?? 1;
+    const zoom = (combined ? Number(settings().zoom) : this.viewZoom) || 1;
     const ghost = this.drag && this.press && this.dragPoint
       ? div().absolute().left(this.dragPoint.x - this.press.dx / zoom).top(this.dragPoint.y - this.press.dy / zoom).w(COL_W - 8)
         .p(10).rounded(8).border(1).border_color(t.accent).bg(t.surface).opacity(0.9).text_size(13).text_color(t.foreground).child(this.press.title)
@@ -2004,7 +2126,7 @@ export default class Board extends View {
         .child(this.chip(t, "redo", "↷ Redo", false, (cx) => this.undo(cx, true)))
         .child(this.kbd(t, "A"))
         .child(this.chip(t, "archive", "Archive", !!this.archiveView, () => { this.archiveView = this.archiveView ? null : { i: 0 }; this.focus.focus(); }))
-        .child(this.chip(t, "new-task", "+ Task", false, (cx) => this.addTask(this.board.columns[0]?.id, cx)))
+        .child(this.chip(t, "new-task", "+ Task", false, (cx) => this.addTask((combined && !this.archiveView && this.sel.c > 0 ? cols[this.sel.c]?.id : null) ?? this.board.columns[0]?.id, cx)))
         .child(this.chip(t, "keys", "?", this.bar?.kind === "help", () => { this.bar = this.bar?.kind === "help" ? null : { kind: "help" }; }))
         .child(inOverlay
           ? this.chip(t, "close", "Close", false, () => closeOverlay(props().overlay))
@@ -2016,7 +2138,8 @@ export default class Board extends View {
       // Sideways scrolling is ours: only a swipe's horizontal part (or shift + wheel) moves the board,
       // so a vertical swipe that reaches a column's end never turns into a sideways scroll.
       .when(!!this.archiveView, (el) => el.child(this.archivePanel(t)))
-      .when(!this.archiveView, (el) => el.child(div().id("cols-view").flex_1().min_h(0).w_full().relative().overflow_hidden()
+      .when(!this.archiveView && !!snapshot, (el) => el.child(this.combinedView(cx, t, snapshot, now, ghost)))
+      .when(!this.archiveView && !snapshot, (el) => el.child(div().id("cols-view").flex_1().min_h(0).w_full().relative().overflow_hidden()
         .on_size_change((size, cx) => {
           this.viewZoom = Number(settings().zoom) || 1;
           this.viewW = size.width / this.viewZoom;

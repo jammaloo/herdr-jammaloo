@@ -5,7 +5,7 @@ tasks hold the coding agents you start for them, packaged as a layout plus
 small mods. Each mod works on its own.
 
 Based on [Corral](https://github.com/martinkozle/herdr-corral) by [@martinkozle](https://github.com/martinkozle).
-The optional Jira view is adapted from [Herdr Mission Control](https://github.com/CiprianSpiridon/herdr-mission-control)
+The Board's optional Jira integration is adapted from [Herdr Mission Control](https://github.com/CiprianSpiridon/herdr-mission-control)
 ([upstream source](https://github.com/CiprianSpiridon/herdr-mission-control/tree/594284673251bf085d2395b301868147de6e7ca3/mission-control-jira)).
 
 ![Jammaloo Board with demo tasks](preview.png)
@@ -17,16 +17,16 @@ The optional Jira view is adapted from [Herdr Mission Control](https://github.co
   default) or resume an ended Claude or Codex one, here or on another
   machine; undo, redo and an archive view; keyboard-driven too (`?` on the board).
 - **Jammaloo layout** (`layouts/jammaloo.json`): **Terminals**, **Board**,
-  **Agent Status**, and **Jira**, plus a settings cog for showing and hiding
-  tabs. Jira is shown by default; only visible tabs appear in the cycle. The Agents sidebar can mark idle agents unread and pin agents; clicking an
-  agent returns to its terminal, including from Jira. `cmd-alt-1` through
-  `cmd-alt-9` select agents in sidebar order. The right sidebar offers Changes,
-  not Files. Jira swimlanes match the statuses present in loaded tickets.
+  and **Agent Status**, plus a settings cog for showing and hiding tabs or
+  enabling Jira inside Board. The Agents sidebar can mark idle agents unread
+  and pin agents; clicking an agent returns to its terminal. `cmd-alt-1`
+  through `cmd-alt-9` select agents in sidebar order. The right sidebar offers
+  Changes, not Files.
 - **Better Alerts** (`mods/better-alerts`): desktop alerts when an agent needs
   you or finishes while you’re elsewhere. Notifications include its question or
   reply excerpt; clicking opens the agent. macOS and Linux only.
 
-Status: `0.1.37`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
+Status: `0.1.38`. Agent Status sorts each agent by the newest available timestamp: last reported state change, or terminal start time if no state timestamp exists. Herdr exposes no terminal response timestamp, so these are status-age proxies. The layout is verified on herdr-app 0.1.20; it keeps using window mouse events introduced in 0.1.18.
 Cross-machine Claude cache and resume are untested; cross-machine Codex resume works.
 
 ## Use the whole setup
@@ -41,20 +41,21 @@ When updating the keys, replace the old global binding and remove the earlier
 
 ### Jira (optional)
 
-Click the **settings cog** in the view strip to hide or show any tab. Jira is
-shown by default. Settings persist between sessions. Jira needs `node` (22 or
-newer) on Herdr's PATH. In Jira, open **Set up** to add a Jira Cloud connection
-and bind a space's repository to a project or JQL filter. Existing Mission
-Control Jira connections and repository bindings are reused.
+**Jira in Board** is on by default in the view strip's settings cog. In
+**Board**, open **Set up** to add a Jira Cloud connection and bind a space's
+repository to a project or JQL filter. Jira needs `node` (22 or newer) on
+Herdr's PATH. Existing Mission Control Jira settings are reused.
 
-Use the Jira issue's agent button to launch into its space with the Jira
-issue as context. The agent opens in Terminals and a task with the issue link
-and the agent is added to **In progress** on the Board. Reopening a launch
-doesn't duplicate the card or move it back if you already moved it.
+Jira tickets and local tasks share a lane when their column names match.
+Use **+ Task** or a lane's **+** to create a local task. Moving a local task
+never updates Jira. The Inbox and unmatched local columns stay on the Board.
+Switch off **Jira in Board** to return to the local-only view.
 
-Jira tickets show their linked Board agents underneath, with their status
-and location. Click a running agent to open its terminal. To link a Board
-task manually, paste the Jira issue URL into its notes.
+The Jira issue's agent button launches into the issue's space and opens the
+agent in Terminals. The ticket shows its agents, their status and location,
+and their pull requests underneath. Click a running agent to focus its
+terminal. To link an existing local task, paste the Jira issue URL into its
+notes. Launches don't add a duplicate card while the ticket is loaded.
 
 Drag a ticket by its grip onto a highlighted column to change its status
 in Jira. A faded ticket preview follows the pointer, and available statuses
@@ -62,7 +63,7 @@ with no tickets appear while you drag. This requires a Jira API connection
 with transition permission. CLI and MCP connections are read-only. If a move
 requires extra fields, open the issue in Jira.
 
-While dragging on either board, hold near an edge to scroll. Side edges
+While dragging, hold near an edge to scroll. Side edges
 reveal more columns; the top and bottom scroll the column under the pointer
 (or the stacked Jira list in a narrow window).
 

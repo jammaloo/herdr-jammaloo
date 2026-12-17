@@ -23,9 +23,11 @@ export function handoffLaunch(io, result, fromJammalooView) {
     if (stack) io.run("jammaloo-board.jira-launches");
   }
 
-  // An embedded launch must not steal focus after the user leaves Jira.
-  if (stack?.active === "jira") io.run("layout.select", { stack: viewStack, child: "main" });
-  else if (fromJammalooView) return;
+  // An embedded launch must not steal focus after the user leaves the Board.
+  if (fromJammalooView) {
+    if (stack?.active !== "board") return;
+    io.run("layout.select", { stack: viewStack, child: "main" });
+  }
   io.run("space.select", { id: spaceId });
   io.run("tab.select", { id: tabId });
   io.run("pane.focus", { terminal: terminalId });

@@ -8,9 +8,15 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.37` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.38` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
+
+In the Jammaloo layout, **Jira in Board** adds Jira status lanes to the Board.
+Local columns of the same name share a lane, with Jira cards first and local
+cards underneath. The Inbox and unmatched local columns still appear. Each
+lane except Inbox can receive local cards or create one with **+**. Jira's
+search and status filters apply to Jira tickets only. The popup stays local-only.
 
 One full-size view on `canvas`, top to bottom:
 
@@ -509,12 +515,13 @@ reload again.
   gap. The task lands in that gap, not at the end of the column.
 - Launch opens a named tab in the chosen space with the agent running, its row
   on the card, and Herdr showing it.
-- A Jira agent launch puts the ticket and launched agent in **In progress**.
-  Reopening a launch with an existing task leaves the task in its current column.
-  The Jira ticket also shows agents on Board tasks linked in their notes,
-  or agents whose own recorded links include the ticket. A live row opens
-  its terminal; an ended or away agent stays visible but isn't clickable.
-- On the Jira tab, drag a ticket by its grip onto another status. The original
+- A Jira agent launch adds the agent beneath the ticket, with any associated
+  PRs. It does not create a second visible card while that ticket is loaded.
+  A live row opens its terminal; ended or away agents stay visible with PRs.
+  Linking a regular task in its notes leaves the regular card on the Board.
+- Create a local task in a lane that comes from Jira, move it, and switch Jira
+  off. The local task remains available without writing to Jira.
+- On the Board, drag a Jira ticket by its grip onto another status. The original
   dims and a faded preview follows the pointer. Valid destinations highlight,
   including empty columns for available workflow steps. A successful drop
   updates Jira; a rejected drop leaves the ticket where it was. Jira API
@@ -526,9 +533,8 @@ reload again.
 - A Claude agent's badge matches its transcript's last reply + TTL, and turns
   "cold" after; once it exits, its row offers "↻ resume", which reopens the
   conversation.
-- With Jira hidden, starting at Terminals, three presses of `cmd-shift-k`
-  show Board, Agent Status, then Terminals. With all four views shown, the
-  fourth press reveals Jira before wrapping. The board receives `j` when shown;
+- With Jira on or off, three presses of `cmd-shift-k` show Board, Agent Status,
+  then Terminals when all tabs are enabled. Board receives `j` when shown;
   the terminal receives typing again on return.
 - Cycle quickly from Board to Agent Status and pause there. The next
   `cmd-shift-k` returns to Terminals without a click.

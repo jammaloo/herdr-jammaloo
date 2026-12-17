@@ -1,4 +1,3 @@
-// Copied into both board mods because Herdr only resolves imports inside a mod.
 export const SCROLL_TICK = 40;
 const EDGE = 96;
 const MAX_STEP = 28;
