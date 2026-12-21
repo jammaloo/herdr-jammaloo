@@ -8,7 +8,7 @@ anywhere in Herdr wait in an Inbox until you give them a task.
 
 ![Jammaloo Board](preview.png)
 
-Jammaloo Board build `0.1.41` uses Herdr 0.1.18's window mouse events.
+Jammaloo Board build `0.1.42` uses Herdr 0.1.18's window mouse events.
 
 ## What you see
 
@@ -198,7 +198,8 @@ One full-size view on `canvas`, top to bottom:
   change drops what's left to redo. After either, the board has the keyboard
   and a task the step moved (or brought back) is selected.
 - **Links** (PRs and Jira issues): pull/merge request links each agent
-  printed (GitHub, GitLab, Bitbucket Cloud and Server/Data Center) and Jira
+  printed (GitHub, GitLab, Bitbucket Cloud and Server/Data Center), plus
+  GitHub PR links in a Jira ticket's description, and Jira
   issue links (`…/browse/KEY-12`). Chips are labelled by repository ("web-app
   #412", "helm-charts !7") or issue key ("NCA-123"), one per line under the
   agent's space. Unpicked, a row shows the newest link of each repository (or
@@ -211,7 +212,9 @@ One full-size view on `canvas`, top to bottom:
   a link last mentioned an hour or more before the agent's latest link (in
   any repository) fades to 50% opacity (an earlier round, most likely; links mentioned
   close together, a dev and a prod PR say, stay lit, and links without a
-  recorded time are never dimmed). By mouse: after the unpicked links a dim
+  recorded time are never dimmed). Jira issue cards also show GitHub PR links
+  found in the Jira description, alongside links the agent reported. By mouse:
+  after the unpicked links a dim
   "+N more" chip (or "⋯" when none are hidden) picks the row, and "less"
   under the picked list unpicks it. In the picked list, a click on a group's
   name opens its repository (the PR link without its `/pull/N`,

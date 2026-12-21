@@ -1,5 +1,8 @@
+import { prLinks } from "../cache.js";
+
 // Use full Jira links: the same issue key can exist on more than one site.
 const jiraLinks = /(https:\/\/(?:[\w.-]+|\[[a-f0-9:.]+\])(?::\d+)?\/browse\/[a-z][a-z0-9_]*-[1-9]\d*)(?=$|[\s/?#)\]}>"'`,.;:])/gi;
+
 const urlOf = (link) => typeof link === "string" ? link : link?.u ?? "";
 
 export function jiraReceiptUrl(task) {
@@ -42,7 +45,7 @@ export function indexIssueAgents(board) {
 export function agentsForIssues(issues, { live, terms, spaces, machines }) {
   const spaceNames = new Map(spaces.map((space) => [space.id, space.name]));
   const ready = new Set(machines.filter((machine) => machine.layout === "ready").map((machine) => machine.name));
-  return (url) => {
+  return (url, body = "") => {
     const entries = issues.get(url.toLowerCase());
     if (!entries) return [];
     const rows = new Map();
@@ -60,6 +63,14 @@ export function agentsForIssues(issues, { live, terms, spaces, machines }) {
         status: agent?.status || (!term && machine && !ready.has(machine) ? "away" : "ended"),
         links: row.links,
       });
+    }
+    const attached = prLinks(body).filter((link) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(link));
+    if (attached.length) {
+      for (const row of rows.values()) {
+        const links = [...(row.links ?? []).map((link) => typeof link === "string" ? { u: link, at: null } : link)];
+        for (const u of attached) if (!links.some((link) => link.u === u)) links.push({ u, at: null });
+        row.links = links;
+      }
     }
     return [...rows.values()].sort((a, b) => Number(Boolean(b.pane)) - Number(Boolean(a.pane)));
   };

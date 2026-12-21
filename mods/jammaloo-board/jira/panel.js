@@ -2364,7 +2364,7 @@ function card(props2, issue, choices, narrow) {
   const optionsEnabled = linkValid && typeof onOptions === "function" && !reason;
   const context = [issue.statusName, issue.identity.connectionId, issue.identity.site, issue.repoBinding.repoRoot, issue.repoBinding.machine || "This Mac"].join(" · ");
   const caption = all ? props2.bindingLabel?.(issue.repoBinding) || repoCaption(issue) : issue.statusName;
-  const agents = linkValid && props2.agentsForIssue?.(issue.url);
+  const agents = linkValid && props2.agentsForIssue?.(issue.url, issue.body);
   const state = props2.state, key = issueIdentityKey(issue), moving = props2.moving === key;
   const draggable = linkValid && !props2.moving && props2.canMove?.(issue);
   return v_flex3().id(id2).w_full().min_w(0).max_w(narrow ? 460 : 360).p(10).gap(7).rounded(6).bg(t.chrome).border(1).border_color(t.border).opacity(linkValid ? 1 : 0.6).tooltip(context)
